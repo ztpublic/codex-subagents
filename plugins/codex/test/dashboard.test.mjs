@@ -9,15 +9,25 @@ import { SwarmController } from '../scripts/lib/controller.mjs';
 const html = readFileSync(new URL('../ui/board.html', import.meta.url), 'utf8');
 const script = new vm.Script(html.match(/<script>([\s\S]+?)<\/script>/)[1]);
 
-// Evaluate the script shipped with the plugin, with a minimal DOM and controllable I/O.
-function dashboard(overrides = {}) {
-  const node = () => ({ value: '', append() {}, replaceChildren() {}, setAttribute() {}, showModal() {} });
+// Exercise the shipped bundle through DOM events and the real MCP / HTTP
+// transports. No access to internal rendering functions or bundler names.
+const tick = () => new Promise(resolve => setImmediate(resolve));
+function dashboard({ window, ...overrides } = {}) {
+  const node = () => ({
+    dataset: {}, value: '', innerHTML: '', children: [], classList: { toggle() {} },
+    append(...items) { this.children.push(...items); },
+    replaceChildren(list) { this.children = list?.children || []; },
+    listeners: {}, addEventListener(event, fn) { this.listeners[event] = fn; },
+    contains() { return false; }, querySelector: node, querySelectorAll: () => [],
+    setAttribute() {}, showModal() { this.open = true; },
+  });
   const elements = new Map([...html.matchAll(/ id="([^"]+)"/g)].map(([, id]) => [id, node()]));
   const page = {
-    document: { getElementById: id => elements.get(id), querySelectorAll: () => [], createElement: node, documentElement: { style: {} } },
-    URLSearchParams, Option: class {},
-    window: {}, setInterval() {}, AbortSignal, fetch: () => new Promise(() => {}),
-    ...overrides,
+    document: { ...node(), getElementById: id => elements.get(id), createDocumentFragment: node,
+      createElement: node, documentElement: { style: {} } },
+    URLSearchParams, location: { hash: '' }, clearTimeout() {},
+    window: { ...node(), getSelection: () => null, setTimeout() {}, setInterval() {}, ...window },
+    AbortSignal, fetch: () => new Promise(() => {}), ...overrides,
   };
   script.runInNewContext(page);
   return page;
@@ -30,24 +40,28 @@ function embedded() {
   let listener, poll, fetches = 0;
   const page = dashboard({
     window: {
-      parent: host, scrollTo() {},
-      addEventListener: (_, fn) => { listener = fn; },
+      parent: host,
+      addEventListener(name, fn) { if (name === 'message') listener = fn; },
       removeEventListener: () => { listener = null; },
+      setTimeout(fn, delay) {
+        if (delay <= 2500) poll = fn;
+        timers.add(fn);
+        return fn;
+      },
+      clearInterval() {},
     },
     fetch: () => { fetches++; throw new Error('Frame attempted a network request'); },
     setTimeout(fn) { timers.add(fn); return fn; },
-    clearTimeout(fn) { timers.delete(fn); },
-    setInterval(fn) { poll = fn; return fn; },
-    clearInterval() { poll = null; },
+    clearTimeout(fn) { timers.delete(fn); if (fn === poll) poll = null; },
   });
   async function receive(message, source = host, origin = 'https://host.invalid') {
     listener?.({ data: { jsonrpc: '2.0', ...message }, source, origin });
-    await new Promise(resolve => setImmediate(resolve));
+    await tick();
   }
   return { page, messages, receive, timers, get poll() { return poll; }, get fetches() { return fetches; } };
 }
 
-test('embedded board initializes, routes by swarm and confines reads and writes to MCP tools', async () => {
+test('embedded dashboard routes to a named run and polls only the scoped snapshot', async () => {
   const frame = embedded();
   const { page, receive, messages } = frame;
   const init = messages.shift();
@@ -69,18 +83,12 @@ test('embedded board initializes, routes by swarm and confines reads and writes 
   const snapshot = messages.shift();
   assert.equal(snapshot.target, 'https://host.invalid');
   assert.equal(snapshot.method, 'tools/call');
-  assert.deepEqual(snapshot.params, { name: 'ui_board', arguments: { token, action: 'snapshot' } });
-  const swarms = ['first', 'selected'].map(swarmId => ({ swarmId, workers: [], status: 'active' }));
+  assert.deepEqual(snapshot.params, { name: 'ui_board', arguments: { token, action: 'snapshot', args: { selectedSwarmId: 'selected' } } });
+  const swarms = ['first', 'selected'].map(swarmId => ({ swarmId, title: swarmId, workers: [], status: 'active' }));
   await receive({ id: snapshot.id, result: { structuredContent: { sessions: [], swarms } } });
-  const board = messages.shift();
-  assert.deepEqual(board.params.arguments, { token, action: 'board_read', args: { swarmId: 'selected', limit: 100, sinceSeq: 0 } });
-  await receive({ id: board.id, result: { content: [{ type: 'text', text: '{"messages":[]}' }] } });
-  const args = { swarmId: 'selected', text: '@dev test' };
-  const posting = page.request('tool', { name: 'board_post', arguments: args });
-  const post = messages.shift();
-  assert.deepEqual(post.params, { name: 'ui_post', arguments: { token, action: 'board_post', args } });
-  await receive({ id: post.id, result: { structuredContent: { delivered: ['dev'] } } });
-  assert.deepEqual((await posting).delivered, ['dev']);
+  assert.equal(page.document.getElementById('picker').value, 'selected');
+  assert.match(page.document.getElementById('cards').innerHTML, /Waiting for workers/);
+  assert.equal(messages.length, 0);
   frame.poll();
   assert.equal(messages.shift().params.arguments.action, 'snapshot');
   await receive({ id: 55, method: 'ui/resource-teardown' });
@@ -98,8 +106,8 @@ test('an embedded initialization timeout allows retry and ignores late replies',
   timers.delete(timeout);
   timeout();
   await new Promise(resolve => setImmediate(resolve));
-  assert.match(page.document.getElementById('failure').textContent, /timed out/);
-  page.document.getElementById('refresh').onclick();
+  assert.match(page.document.getElementById('connection').textContent, /timed out/);
+  page.document.getElementById('refresh-board').onclick();
   const retry = messages.shift();
   assert.notEqual(retry.id, first.id);
   await receive({ id: first.id, result: {} });
@@ -111,7 +119,7 @@ test('an embedded initialization timeout allows retry and ignores late replies',
   assert.equal(frame.fetches, 0);
 });
 
-test('a single-session frame uses session_result for a worker when the board is outside its scope', async () => {
+test('single-session links show results and scoped conversation history without accessing the parent run', async () => {
   const frame = embedded();
   const { page, receive, messages } = frame;
   await receive({ id: messages.shift().id, result: {} });
@@ -119,69 +127,139 @@ test('a single-session frame uses session_result for a worker when the board is 
   const token = 'b'.repeat(48);
   const text = JSON.stringify({ url: 'http://127.0.0.1:1234/' + token + '/' });
   await receive({ method: 'ui/notifications/tool-result', params: { content: [{ type: 'text', text }] } });
-  const session = { threadId: 'thread', name: 'agent', swarmId: 'separate' };
+  const session = { threadId: 'thread', name: 'agent', swarmId: 'separate', result: 'Done' };
   await receive({ id: messages.shift().id, result: { structuredContent: { sessions: [session], swarms: [] } } });
-  page.inspect(session);
+  const desktop = page.document.getElementById('desktop');
+  assert.match(desktop.innerHTML, /Done/);
+  assert.doesNotMatch(desktop.innerHTML, /data-swarm/);
+  const target = { dataset: { thread: 'thread' }, closest: selector => ['[data-thread]', '[data-chat]', 'button'].includes(selector) ? target : null };
+  desktop.listeners.click({ target });
   const result = messages.shift();
-  assert.deepEqual(result.params.arguments, { token, action: 'session_result', args: { threadId: 'thread' } });
-  await receive({ id: result.id, result: { structuredContent: { result: 'Done' } } });
+  assert.deepEqual(result.params.arguments, { token, action: 'session_history', args: { threadId: 'thread' } });
+  await receive({ id: result.id, result: { structuredContent: { messages: [{ role: 'assistant', text: 'Done' }] } } });
+  assert.equal(page.document.getElementById('chat-send').hidden, true);
   await receive({ id: 57, method: 'ui/resource-teardown' });
   assert.equal(frame.fetches, 0);
 });
 
-test('groups isolated checkouts by their original project and preserves independent threads', () => {
-  const { groupSessions } = dashboard();
+test('Projects groups isolated checkouts by original workspace and filters independent threads', async () => {
   const sessions = [
     { workspace: '/code', threadId: 'first', title: 'Map dependencies' },
     { workspace: '/tmp/worktree', projectWorkspace: '/code', threadId: 'second', status: 'working' },
     { workspace: '/other', threadId: 'third' },
   ];
-  const groups = groupSessions(sessions, '');
-  assert.deepEqual([...groups.keys()], ['/code', '/other']);
-  assert.deepEqual([...groups.get('/code')], sessions.slice(0, 2));
-  assert.equal(groupSessions(sessions, 'WORKING').get('/code')[0].threadId, 'second');
-  assert.equal(groupSessions(sessions, 'First').size, 1);
-  assert.equal(groupSessions(sessions, 'absent').size, 0);
+  const page = dashboard({ fetch: async () => Response.json({ sessions, swarms: [] }) });
+  await tick();
+  const group = page.document.getElementById('desktop');
+  assert.equal(group.innerHTML.match(/workspace-group/g).length, 2);
+  assert.match(group.innerHTML, /Map dependencies/);
+  assert.doesNotMatch(group.innerHTML, /tmp\/worktree/);
+  const search = page.document.getElementById('search');
+  search.value = 'WORKING';
+  search.oninput();
+  assert.match(group.innerHTML, /second/);
+  assert.doesNotMatch(group.innerHTML, /first|third/);
+  search.value = 'absent';
+  search.oninput();
+  assert.match(group.innerHTML, /No matching sessions/);
 });
 
-test('mention view counts each recipient once per post and points to the latest reference', () => {
-  const { mentionEdges } = dashboard();
-  const edges = mentionEdges([
-    { seq: 1, from: 'writer', mentions: ['all', 'verifier'] },
-    { seq: 2, from: '@writer', mentions: ['@verifier'] },
-    { seq: 3, from: 'verifier', mentions: ['coordinator'] },
-    { seq: 4, from: 'writer', text: 'Code example containing @verifier' },
-  ], [{ name: 'writer' }, { name: 'verifier' }]);
-  assert.deepEqual(structuredClone(edges), [
-    { key: '@writer → @verifier', count: 2, seq: 2 },
-    { key: '@verifier → @coordinator', count: 1, seq: 3 },
-  ]);
-});
-
-test('a failed worker still exposes its captured logs for inspection', async () => {
-  const page = dashboard();
-  page.fetch = async () => Response.json({ threadId: 'failed', error: 'Exit 1', logTail: 'Build failed' });
-  const result = await page.request('tool', { name: 'worker_result', arguments: { swarmId: 'team', name: 'build' } });
-  assert.equal(result.logTail, 'Build failed');
-  assert.equal(result.error, 'Exit 1');
-});
-
-test('API requests stay under the private link and never follow redirects', async () => {
-  const page = dashboard();
+test('failed workers keep logs and changes inline and API requests stay under the private link', async () => {
   const calls = [];
-  page.fetch = async (url, options) => {
-    calls.push({ url, options });
-    return Response.json({ error: 'Closed board' }, { status: 400 });
-  };
-  const body = { name: 'board_post', arguments: { swarmId: 'team', text: '<img src=x>' } };
-  await assert.rejects(page.request('tool', body), /Closed board/);
+  const worker = { threadId: 'failed', status: 'failed', name: 'build', error: 'Exit 1' };
+  const page = dashboard({ location: { hash: '#swarm=team' }, fetch: async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push({ url, options, body });
+    if (body.name === 'snapshot') return Response.json({ sessions: [], swarms: [{ swarmId: 'team', workers: [worker] }] });
+    return Response.json({ ...worker, logTail: 'Build failed', diff: { statText: '1 file changed' } });
+  } });
+  await tick();
+  const cards = page.document.getElementById('cards');
+  assert.match(cards.innerHTML, /Exit 1/);
   assert.equal(calls.length, 1);
-  const [{ url, options }] = calls;
+  cards.listeners.toggle({ target: { open: true, isConnected: true, dataset: { output: 'build' } } });
+  await tick();
+  assert.match(cards.innerHTML, /Build failed/);
+  assert.match(cards.innerHTML, /1 file changed/);
+  assert.equal(calls.length, 2);
+  const { url, options, body } = calls[1];
   assert.equal(url, 'api/tool');
   assert.equal(options.mode, 'same-origin');
   assert.equal(options.redirect, 'error');
   assert.equal(options.referrerPolicy, 'origin');
-  assert.deepEqual(JSON.parse(options.body), body);
+  assert.equal(body.name, 'worker_result');
+  assert.equal(body.arguments.includeDiff, true);
+});
+
+test('all modes use one escaped view without board actions or worker controls', async () => {
+  for (const host of ['codex', 'antigravity']) {
+    const markup = readFileSync(new URL('../../' + host + '/ui/board.html', import.meta.url), 'utf8');
+    assert.match(markup, /data-panel="multiplexers"[^>]*>.*Multiplexers/);
+    assert.doesNotMatch(markup, /data-(tab|view)=|id="(post|feed|steer|board|inspector|chat-interrupt)"|ui_(cancel|steer|post_board)|board_(read|post)|>Swarms</);
+    assert.ok(Buffer.byteLength(markup) < 500000);
+  }
+  const swarms = ['swarm', 'delegate', 'review'].map(workflow => ({
+    swarmId: workflow, workflow, title: '<img src=x>', goal: 'Ship it', status: 'active',
+    workers: [{ name: 'tester', status: 'completed', taskSummary: 'Run tests', result: 'Done',
+      owns: ['src/api.js'], diffStat: '1 file changed, 10 insertions(+), 2 deletions(-)',
+      handoff: { summary: 'Passed', verification: 'npm test', files_changed: ['src/api.js'] },
+      ...(workflow === 'review' && { review: { summary: 'A regression', structured: true, findings: [
+        { title: 'Escaping', severity: 'High', location: 'api.js:2', body: '<script>bad()</script>', fix: 'Escape it' },
+      ] } }) }],
+  }));
+  const combine = { combineId: 'mixed', title: 'Parallel checks', workflow: 'combine', status: 'ready',
+    mode: 'worktree', baseCommit: '1234567890abcdef', landedProvider: 'codex', landedStrategy: 'squash',
+    workers: ['codex', 'grok'].map(provider => ({
+      provider, name: provider, isHost: provider === 'codex', landed: provider === 'codex', hasSnapshot: true,
+      status: 'completed', diffStat: '1 file changed, 5 insertions(+)',
+      handoff: { summary: 'Independent result', approach: 'Clean patch', verification: 'All passed', filesChanged: ['src/a.ts'] },
+    })) };
+  const page = dashboard({ location: { hash: '#swarm=swarm' },
+    fetch: async (_, options) => Response.json({ sessions: [], swarms, combines: [combine],
+      ...(JSON.parse(options.body).arguments.combineId && { combine }) }) });
+  await tick();
+  const get = page.document.getElementById;
+  assert.match(get('picker').innerHTML, /Swarm .*Delegate .*Review .*Combine /s);
+  assert.match(get('mode-filters').innerHTML, /data-mode-filter="all".*data-mode-filter="swarm".*data-mode-filter="delegate".*data-mode-filter="review".*data-mode-filter="combine"/s);
+  assert.match(get('goal').innerHTML, /&lt;img src=x&gt;/);
+  assert.match(get('goal').innerHTML, /kpi-strip.*Working.*Done/s);
+  assert.match(get('cards').innerHTML, /src\/api\.js.*Handoff.*Passed.*npm test.*\+10/s);
+  for (const [id, goalCheck, cardCheck] of [
+    ['delegate', /progress-panel.*1 of 1 delegated task/s, /Assignment.*Run tests.*Result.*Passed/s],
+    ['review', /kpi-strip.*Critical.*High.*Medium.*Low/s, /High.*api\.js:2.*&lt;script&gt;.*Escape it/s],
+    ['combine:mixed', /landed-banner.*GPT · Codex.*provider-strip/s, /GPT · Codex.*Independent result.*Clean patch.*Grok.*Independent result/s],
+  ]) {
+    get('picker').value = id;
+    get('picker').onchange();
+    page.location.hash = '#' + page.location.hash;
+    page.window.onhashchange();
+    assert.equal(get('cards').innerHTML, '');
+    assert.equal(get('goal').innerHTML, '');
+    await tick();
+    assert.match(get('goal').innerHTML, goalCheck);
+    assert.match(get('cards').innerHTML, cardCheck);
+  }
+});
+
+test('review mode distinguishes structured clean reviews from unstructured prose', async () => {
+  const swarms = [
+    { swarmId: 'clean', workflow: 'review', title: 'Structured clean', status: 'active',
+      workers: [{ name: 'review-1', status: 'completed', review: { summary: 'Checked all files.', findings: [], structured: true } }] },
+    { swarmId: 'prose', workflow: 'review', title: 'Prose review', status: 'active',
+      workers: [{ name: 'review-2', status: 'completed', review: { summary: 'Potential race in worker shutdown.', findings: [], structured: false } }] },
+  ];
+  const page = dashboard({ location: { hash: '#swarm=clean' },
+    fetch: async () => Response.json({ sessions: [], swarms, combines: [] }) });
+  await tick();
+  const get = page.document.getElementById;
+  assert.match(get('cards').innerHTML, /No actionable findings/);
+  get('picker').value = 'prose';
+  get('picker').onchange();
+  page.location.hash = '#' + page.location.hash;
+  page.window.onhashchange();
+  await tick();
+  assert.doesNotMatch(get('cards').innerHTML, /No actionable findings/);
+  assert.match(get('cards').innerHTML, /Review assessment.*Potential race/s);
 });
 
 test('a dashboard link only permits same-origin posts to visible boards', async t => {

@@ -23,6 +23,7 @@ Run a fresh, independent **read-only** external reviewer via `agent-mux_hub` to 
    ```json
    {
      "workspace": "<absolute workspace path>",
+     "hostConversationId": "<root conversation ID>",
      "target": "uncommitted",
      "customPrompt": "<optional focus areas>"
    }

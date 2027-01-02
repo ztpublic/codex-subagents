@@ -15,8 +15,8 @@ Use this streamlined workflow to offload concrete research, debugging, evidence 
 ## Workflow
 
 1. **Create or reuse a lightweight delegation session** (via `call_mcp_tool` on `ServerName: "agent-mux_hub"`):
-   - Call `swarm_create` with a concise `title`, `goal`, `workspace`, and your `hostConversationId` (or pass `workspace` directly to `worker_spawn` to auto-initialize).
-   - Optionally call `open_board` with `{ hostConversationId }` if spawning multiple parallel workers so the user can monitor this conversation's progress.
+   - Call `swarm_create` with `workflow="delegate"`, a concise `title`, `goal`, `workspace`, and your `hostConversationId` (or pass `workspace` directly to `worker_spawn` to auto-initialize).
+   - Optionally call `open_board` with `{ swarmId, hostConversationId }` if spawning multiple parallel workers so the user can monitor this conversation's progress.
 2. **Spawn 1–N focused workers (`worker_spawn`)**:
    - **Read-only research / audit / bug investigation:** `mode: "readonly"`. Ask explicitly for raw facts, exact `file:line` citations, and reproducible command outputs.
    - **Code implementation / refactor:** `mode: "worktree"` inside a Git repo (isolates edits cleanly so you can inspect the diff before merging), or `mode: "shared"` if single-writer in-place edits are explicitly requested.

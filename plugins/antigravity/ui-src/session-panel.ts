@@ -1,4 +1,5 @@
 export type Session = {
+  readOnly?: boolean; mode?: string; model?: string; result?: string;
   provider?: string; board?: 'native' | 'relay' | 'none'; swarmId?: string; sandbox?: string;
   threadId: string; turnId?: string; title?: string; workspace: string; projectWorkspace?: string; status: string;
   parentThreadId?: string; allowQueue?: boolean; source: 'desktop' | 'worker'; name?: string;
@@ -7,7 +8,7 @@ export type Session = {
     sessionInputTokens?: number; sessionOutputTokens?: number };
   dispatch?: { phase: string; resume?: string };
   question?: { kind: string; answerIn: 'antigravity' | 'desktop' | 'pending'; questionId: string; turnId: string };
-  control?: { owner: string; token?: string; canSend: boolean; canSteer: boolean; canInterrupt: boolean; canOpen: boolean;
+  control?: { owner: string; token?: string; canSend: boolean; canOpen: boolean;
     canArchive?: boolean; archived?: boolean; nextFast?: boolean; speedPending?: boolean };
 };
 
@@ -25,11 +26,11 @@ export function sessionPanel(request: Request, refresh: () => void, openDesktop:
   const dialog = get<HTMLDialogElement>('session-dialog');
   const input = get<HTMLTextAreaElement>('chat-input');
   const feed = get('chat-feed'), messages = get('chat-messages'), questions = get('chat-questions');
-  const send = button('send'), interrupt = button('interrupt'), desktop = button('desktop'), older = button('older');
+  const send = button('send'), desktop = button('desktop'), older = button('older');
   const hint = get('chat-hint'), notice = get('chat-notice');
   let session: Session | undefined;
   let epoch = 0, pending = false, reading = false, lastRead = 0;
-  let confirmation: string | undefined, questionId: string | undefined;
+  let questionId: string | undefined;
   let cursor: string | null | undefined, previous = '', paging = false;
   const atBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 30;
 
@@ -43,7 +44,7 @@ export function sessionPanel(request: Request, refresh: () => void, openDesktop:
     if (!session) return;
     const { control: c, status, question: q } = session;
     const answering = q?.answerIn === 'antigravity' && !questions.hidden;
-    const action = answering ? 'Answer' : q ? '' : c?.canSteer ? 'Steer' : c?.canSend ? 'Send' : '';
+    const action = answering ? 'Answer' : !q && !session.swarmId && c?.canSend ? 'Send' : '';
     const inDesktop = c?.owner === 'desktop';
     get('session-title').textContent = session.title || session.threadId;
     const project = session.projectWorkspace || session.workspace;
@@ -52,32 +53,28 @@ export function sessionPanel(request: Request, refresh: () => void, openDesktop:
     checkout.hidden = session.source !== 'worker' || project === session.workspace;
     checkout.textContent = checkout.hidden ? '' : 'Worktree · ' + session.workspace;
     get('session-subtitle').textContent = [project.split('/').at(-1), providerLabel(session.provider), accessLabel(session.sandbox), status, session.threadId.slice(-8)].filter(Boolean).join(' · ');
-    interrupt.hidden = !c?.canInterrupt;
-    interrupt.textContent = confirmation ? 'Confirm interrupt' : 'Interrupt';
-    interrupt.disabled = pending;
     desktop.hidden = !c?.canOpen;
     desktop.textContent = q?.answerIn === 'desktop' ? 'Answer in Codex' : 'Open in Codex';
     input.hidden = !action || answering;
     input.disabled = pending;
-    input.placeholder = action === 'Steer' ? 'Add guidance to this turn…' : 'Send a follow-up…';
+    input.placeholder = 'Send a follow-up…';
     send.hidden = !action;
     send.textContent = action;
     send.disabled = pending || (!answering && !input.value.trim());
-    hint.textContent = confirmation ? 'Stop this turn? The conversation and files will be kept.'
+    hint.textContent = session.readOnly ? 'Conversation history'
       : q?.answerIn === 'desktop' ? 'Open the original question in Codex Desktop to answer it.'
       : q?.answerIn === 'pending' ? 'Answer submitted. Waiting for Codex to record it.'
       : answering ? 'Your response goes to the question shown above.'
       : q ? 'Checking the question…'
-      : c?.canSteer ? 'Steer adds a message to the running turn.'
-      : inDesktop ? 'Codex Desktop is running this turn. Open it to steer or interrupt.'
-      : c?.canSend ? 'Send starts or queues the next turn.'
+      : inDesktop ? 'Codex Desktop is running this turn.'
+      : action ? 'Send starts or queues the next turn.'
       : c?.canOpen ? 'Continue this conversation in Codex Desktop.'
-      : 'Waiting for the session connection…';
+      : 'Conversation history';
   }
 
   function rpc(action: string, params = {}) {
-    if (!session?.control?.token) throw new Error('Session changed. Reopen the conversation.');
-    return request({ action, token: session.control.token, threadId: session.threadId, ...params });
+    if (!session || (!session.readOnly && !session.control?.token)) throw new Error('Session changed. Reopen the conversation.');
+    return request({ action, token: session.control?.token, threadId: session.threadId, ...params });
   }
 
   async function read(earlier = false) {
@@ -98,10 +95,11 @@ export function sessionPanel(request: Request, refresh: () => void, openDesktop:
         older.hidden = !cursor;
         const list = document.createDocumentFragment();
         for (const { role, text } of data.messages) {
+          if (!text || (role === 'user' && text.startsWith('Unread swarm board messages.'))) continue;
           const row = document.createElement('div');
           row.className = role === 'user' ? 'user' : 'assistant';
           const name = document.createElement('strong');
-          name.textContent = role === 'user' ? 'You' : 'Codex';
+          name.textContent = role === 'user' ? 'You' : providerLabel(session.provider) || 'Codex';
           row.append(name, text);
           list.append(row);
         }
@@ -156,7 +154,6 @@ export function sessionPanel(request: Request, refresh: () => void, openDesktop:
     const next = rows.find(row => row.threadId === session!.threadId && row.control?.token === session!.control?.token);
     if (!next) { dialog.close(); return; }
     if (next.turnId !== session.turnId) {
-      confirmation = undefined;
       if (input.value && !pending) report('The turn changed. Review your draft before sending.', true);
     }
     session = next;
@@ -173,11 +170,11 @@ export function sessionPanel(request: Request, refresh: () => void, openDesktop:
   }
 
   function open(row: Session) {
-    if (!row.control?.token) { refresh(); return; }
+    if (!row.readOnly && !row.control?.token) { refresh(); return; }
     ++epoch;
     session = row;
     input.value = previous = '';
-    cursor = questionId = confirmation = undefined;
+    cursor = questionId = undefined;
     lastRead = 0;
     pending = reading = paging = false;
     questions.hidden = older.hidden = true;
@@ -187,8 +184,9 @@ export function sessionPanel(request: Request, refresh: () => void, openDesktop:
     sync([row]);
   }
 
-  async function submit(action: 'interrupt' | 'steer' | 'send' | 'answer') {
-    if (pending || !session) return;
+  async function submit(action: 'send' | 'answer') {
+    if (pending || !session || session.readOnly) return;
+    if (action === 'send' && (session.swarmId || !session.control?.canSend || session.question)) return;
     const generation = epoch;
     const { turnId: expectedTurnId, question } = session;
     const payload: Record<string, unknown> = { expectedTurnId };
@@ -196,25 +194,23 @@ export function sessionPanel(request: Request, refresh: () => void, openDesktop:
       const answers = Array.from(questions.querySelectorAll('input'), el => el.value.trim());
       if (!answers.length || answers.some(a => !a)) return report('Answer each question before submitting.', true);
       Object.assign(payload, { questionId: question.questionId, turnId: question.turnId, answers });
-    } else if (action !== 'interrupt') {
+    } else {
       if (!input.value.trim()) return;
       payload.message = input.value;
     }
     pending = true;
-    confirmation = undefined;
     controls();
     report('Sending…');
     try {
       const result = await rpc(action, payload);
       if (generation !== epoch) return;
-      if (action === 'send' || action === 'steer') input.value = '';
+      if (action === 'send') input.value = '';
       if (action === 'answer' && question?.questionId === session?.question?.questionId) {
         questions.hidden = true;
         questions.replaceChildren();
       }
-      report(action === 'interrupt' ? 'Interrupt requested. Waiting for the turn to end.'
-        : action === 'answer' ? (result.status === 'answered' ? 'Answer sent to Codex.' : 'Answer submitted to Codex.')
-        : action === 'steer' ? 'Guidance delivered to this turn.' : result.status === 'queued' ? 'Message queued.' : 'Message sent.');
+      report(action === 'answer' ? (result.status === 'answered' ? 'Answer sent to Codex.' : 'Answer submitted to Codex.')
+        : result.status === 'queued' ? 'Message queued.' : 'Message sent.');
       paging = false;
       lastRead = 0;
     } catch (err) {
@@ -237,12 +233,7 @@ export function sessionPanel(request: Request, refresh: () => void, openDesktop:
   feed.onscroll = () => {
     if (paging && atBottom()) { paging = false; void read(); }
   };
-  input.oninput = () => { confirmation = undefined; controls(); };
-  send.onclick = () => void submit(!questions.hidden ? 'answer' : session?.control?.canSteer ? 'steer' : 'send');
-  interrupt.onclick = () => {
-    if (!session?.turnId) return;
-    if (confirmation === session.turnId) void submit('interrupt');
-    else { confirmation = session.turnId; controls(); }
-  };
+  input.oninput = controls;
+  send.onclick = () => void submit(!questions.hidden ? 'answer' : 'send');
   return { open, sync };
 }

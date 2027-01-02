@@ -9,7 +9,7 @@ const token = scoped && process.env.AGENT_MUX_WORKER_TOKEN;
 if (scoped && !token) throw new Error('Missing worker token.');
 const daemon = new DaemonClient();
 const waits = new CombineWaitClients();
-const board = { uri: BOARD_URI, name: 'AgentMux Board', mimeType: BOARD_MIME };
+const board = { uri: BOARD_URI, name: 'AgentMux Dashboard', mimeType: BOARD_MIME };
 let supportsApps = false;
 
 async function dispatch({ id, method, params = {} }) {

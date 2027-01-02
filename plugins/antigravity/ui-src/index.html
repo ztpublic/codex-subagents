@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
   <title>AgentMux</title>
   <style>/* STYLES */</style>
 </head>
@@ -18,19 +19,21 @@
       <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8.4 8.4 0 1 0 0 5m0-11v6h-6"/></symbol>
       <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
       <symbol id="bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></symbol>
-      <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
-      <symbol id="chat" viewBox="0 0 24 24"><path d="M3 19V6q0-3 3-3h12q3 0 3 3v9q0 3-3 3H8l-5 3zM8 9h8m-8 4h5"/></symbol>
+      <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></symbol>
       <symbol id="team" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 3a5 5 0 0 1 4 5"/></symbol>
-      <symbol id="graph-icon" viewBox="0 0 24 24"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M10 8l-4 7m8-7 4 7M8 18h8"/></symbol>
+      <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+      <symbol id="merge" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="12" cy="19" r="2.5"/><path d="M6 7.5c0 4.5 6 4.5 6 9M18 7.5c0 4.5-6 4.5-6 9"/></symbol>
+      <symbol id="chat" viewBox="0 0 24 24"><path d="M3 19V6q0-3 3-3h12q3 0 3 3v9q0 3-3 3H8l-5 3zM8 9h8m-8 4h5"/></symbol>
       <symbol id="tokens" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
       <symbol id="folder" viewBox="0 0 24 24"><path d="M2 5h7l2 3h11v11H2z"/></symbol>
       <symbol id="branch" viewBox="0 0 24 24"><path d="M6 3v13m12-8q0 9-9 10"/><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/></symbol>
       <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
       <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
       <symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
-      <symbol id="send" viewBox="0 0 24 24"><path d="m3 10 18-7-7 18-3-8zM11 13 21 3"/></symbol>
-      <symbol id="open" viewBox="0 0 24 24"><path d="M14 3h7v7m0-7L9 15m1-10H4v15h15v-6"/></symbol>
+      <symbol id="alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z"/><path d="M12 9v5m0 3.2v.3"/></symbol>
+      <symbol id="file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/></symbol>
       <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></symbol>
+      <symbol id="open" viewBox="0 0 24 24"><path d="M14 3h7v7m0-7L9 15m1-10H4v15h15v-6"/></symbol>
       <symbol id="archive" viewBox="0 0 24 24"><path d="M3 4h18v4H3zM5 8v12h14V8m-9 5h4"/></symbol>
       <symbol id="restore" viewBox="0 0 24 24"><path d="m8 4-5 5 5 5M3 9h11a6 6 0 0 1 0 12H9"/></symbol>
     </defs>
@@ -43,70 +46,37 @@
       <button id="open-settings" aria-label="Plugin settings" title="Plugin settings" disabled><svg class="icon" aria-hidden="true"><use href="#gear"/></svg></button>
       <button id="refresh-board" aria-label="Refresh dashboard" title="Refresh dashboard" disabled><svg class="icon" aria-hidden="true"><use href="#refresh"/></svg></button>
     </div>
-    <nav class="row" aria-label="Dashboard views">
-      <button data-panel="projects" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#folder"/></svg>Projects</button>
-      <button data-panel="swarms"><svg class="icon" aria-hidden="true"><use href="#team"/></svg>Swarms</button>
-      <span id="scope"></span>
+    <nav class="primary-nav row" aria-label="Dashboard views">
+      <button data-panel="projects" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#folder"/></svg>Projects<span id="projects-badge" class="nav-count" hidden></span></button>
+      <button data-panel="multiplexers"><svg class="icon" aria-hidden="true"><use href="#layers"/></svg>Multiplexers<span id="mux-badge" class="nav-count" hidden></span></button>
+      <span id="scope" class="truncate"></span>
     </nav>
-    <div id="swarm-tools" hidden>
-      <div class="row swarm-picker">
-        <select id="swarm" aria-label="Select swarm" disabled><option>Connecting…</option></select>
-        <span id="swarm-context" class="small truncate"></span>
-        <span id="usage" class="row"><svg class="icon" aria-hidden="true"><use href="#tokens"/></svg><span id="count">—</span></span>
+    <div id="run-tools" hidden>
+      <div id="mode-filters" class="mode-filters row" role="tablist" aria-label="Filter orchestration modes" hidden></div>
+      <div class="run-picker row">
+        <label for="picker" class="small">Run</label>
+        <select id="picker" aria-label="Select orchestration run"></select>
+        <span id="run-count" class="small"></span>
       </div>
-      <nav class="row" aria-label="Swarm views">
-        <button data-tab="overview" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#grid"/></svg>Overview</button>
-        <button data-tab="board"><svg class="icon" aria-hidden="true"><use href="#chat"/></svg>Board<span id="unread" hidden></span></button>
-        <button data-tab="workers"><svg class="icon" aria-hidden="true"><use href="#team"/></svg>Workers</button>
-        <button data-tab="graph"><svg class="icon" aria-hidden="true"><use href="#graph-icon"/></svg>Graph</button>
-      </nav>
     </div>
   </header>
   <div id="connection" role="alert" hidden></div>
   <div id="notice" role="status" hidden><span></span><button aria-label="Dismiss">×</button></div>
   <main>
     <p id="session-warning" role="status" hidden></p>
-    <div id="desktop" role="region" aria-label="Agent sessions" hidden></div>
-    <section id="empty" class="blank"><svg aria-hidden="true"><use href="#hub"/></svg><h2>Connecting to AgentMux…</h2><p></p></section>
-    <section id="overview" aria-label="Overview" hidden>
+    <section id="empty" class="blank" role="status">
+      <svg aria-hidden="true"><use href="#hub"/></svg>
+      <h2>Connecting to AgentMux…</h2>
+      <p></p>
+      <div id="empty-hints" class="empty-hints" hidden></div>
+    </section>
+    <section id="run" aria-label="Orchestration run details" hidden>
       <div id="goal"></div>
-      <div id="stats"></div>
-      <div class="section-title row"><h2>Workers</h2><span id="worker-count"></span><div id="worker-archive-tools"></div></div>
+      <div class="section-title row"><h2 id="worker-heading"></h2><span id="worker-count" class="pill-count"></span><div id="worker-archive-tools"></div></div>
       <div id="cards"></div>
     </section>
-    <section id="board" aria-label="Board" hidden>
-      <div class="section-title row"><h2>Board</h2><span id="message-count"></span><select id="filter" aria-label="Filter by sender"></select></div>
-      <div id="feed" tabindex="0" aria-label="Board messages"></div>
-      <form id="post" class="composer">
-        <textarea rows="2" aria-label="Board message" placeholder="Write a message, @worker or @all…" required></textarea>
-        <div class="row"><label class="row"><input type="checkbox" id="steer-active"> Steer active</label><button class="primary"><svg class="icon" aria-hidden="true"><use href="#send"/></svg>Post</button></div>
-      </form>
-    </section>
-    <section id="workers" aria-label="Workers" hidden>
-      <aside id="roster" aria-label="Worker list"></aside>
-      <div id="inspector">
-        <div id="identity" class="row"></div>
-        <div class="subnav row" aria-label="Worker views">
-          <button data-view="summary" aria-pressed="true">Summary &amp; handoff</button>
-          <button data-view="logs" aria-pressed="false">Live logs<span> &amp; events</span></button>
-          <button data-view="diff" aria-pressed="false">Git diff</button>
-        </div>
-        <div id="detail" tabindex="0"></div>
-        <form id="steer" class="composer">
-          <input type="text" aria-label="Steer worker" placeholder="Send guidance to this worker…" required>
-          <div class="row">
-            <button type="button" data-action="cancel">Interrupt</button>
-            <button type="button" data-action="kill" class="danger">Kill</button>
-            <button class="primary"><svg class="icon" aria-hidden="true"><use href="#send"/></svg>Steer</button>
-          </div>
-        </form>
-      </div>
-    </section>
-    <section id="graph" aria-label="Mention graph" hidden>
-      <div class="section-title row"><h2>Mention graph</h2><span id="edge-count"></span></div>
-      <div id="topology"></div>
-      <div id="legend" class="row"></div>
-    </section>
+    <input type="search" id="search" aria-label="Filter sessions on this page" placeholder="Filter by session, project or status…" hidden>
+    <div id="desktop" role="region" aria-label="Agent sessions" hidden></div>
   </main>
   <dialog id="session-dialog" aria-labelledby="session-title">
     <div class="row chat-head"><div class="identity"><h2 id="session-title" class="truncate"></h2>
@@ -122,7 +92,7 @@
       <div id="chat-hint" class="small"></div>
       <div id="chat-notice" role="status" hidden></div>
       <textarea id="chat-input" maxlength="16000" rows="3" aria-label="Message"></textarea>
-      <div class="row"><button id="chat-interrupt" class="danger" hidden>Interrupt</button>
+      <div class="row">
         <button id="chat-desktop" hidden>Open in Codex</button>
         <button id="chat-send" class="primary" hidden>Send</button></div>
     </div>
@@ -149,11 +119,6 @@
       <code id="settings-path" class="small truncate"></code>
       <button id="settings-reset-section" type="button" disabled>Reset section</button>
     </div>
-  </dialog>
-  <dialog id="confirm-kill">
-    <h2>Kill worker?</h2>
-    <p></p>
-    <form method="dialog" class="row"><button value="cancel" autofocus>Keep worker</button><button class="danger" value="kill">Kill worker</button></form>
   </dialog>
   <script>/* SCRIPT */</script>
 </body>

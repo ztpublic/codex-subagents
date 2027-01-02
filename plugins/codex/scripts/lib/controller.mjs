@@ -5,7 +5,7 @@ import { Combine } from './combine.mjs';
 import { buildMentionGraph, formatMessagesForWorker, parseMentions } from './board.mjs';
 import { Dashboard } from './dashboard.mjs';
 import { WORKER_TOOLS, validateTool } from './mcp-tools.mjs';
-import { reviewBrief } from './review.mjs';
+import { parseReview, reviewBrief, reviewScope } from './review.mjs';
 import { SessionManager, busy, checkTurn, now, project, workerServer } from './session-manager.mjs';
 import { sanitizeName } from './state-store.mjs';
 import { searchWorkspace } from './workspace-files.mjs';
@@ -53,12 +53,33 @@ export class SwarmController extends SessionManager {
     await Promise.allSettled([...turns.map(run => run.done), this.combine.close()]);
   }
 
-  uiSnapshot({ swarmId, hostConversationId, threadId } = {}) {
+  uiSnapshot({ swarmId, hostConversationId, threadId } = {}, { combineId, selectedSwarmId } = {}) {
     const { sessions } = this.sessionStatus({ hostConversationId });
-    if (threadId) return { sessions: sessions.filter(s => s.threadId === threadId), swarms: [] };
+    const projectRow = row => {
+      const s = this.sessions.get(row.threadId);
+      const prompt = s.history?.findLast(m => m.role === 'user' &&
+        !m.text.startsWith('Unread swarm board messages.') && !m.text.startsWith('Answer to your question:'))?.text;
+      return { ...row, taskSummary: s.reviewScope || prompt?.split('\n')[0].slice(0, 180),
+        result: s.result?.slice(0, 500) };
+    };
+    if (threadId) return { sessions: sessions.filter(s => s.threadId === threadId).map(projectRow), swarms: [] };
     const { swarms } = this.swarmStatus({ hostConversationId });
-    return { sessions: sessions.filter(s => !swarmId || s.swarmId === swarmId),
-      swarms: swarms.filter(s => !swarmId || s.swarmId === swarmId) };
+    const visible = swarms.filter(s => !swarmId || s.swarmId === swarmId);
+    const selected = visible.find(s => s.swarmId === selectedSwarmId);
+    if (selected) selected.workers = selected.workers.map(row => {
+      const s = this.sessions.get(row.threadId);
+      const isReviewer = s.workflow === 'review' || ['reviewer', 'independent reviewer'].includes(s.role) || /^review-/.test(s.name || '');
+      const result = s.result?.length > 16000 ? s.result.slice(0, 15999) + '…' : s.result;
+      return { ...row, workflow: s.workflow, reviewScope: s.reviewScope,
+        ...(s.assignment?.owns?.length && { owns: s.assignment.owns }),
+        ...(s.diffStat && { diffStat: s.diffStat }),
+        ...(s.filesChanged?.length && { filesChanged: s.filesChanged.slice(0, 80) }),
+        taskSummary: projectRow(row).taskSummary,
+        ...(isReviewer && result ? { review: parseReview(result) } : { result }),
+        handoff: s.handoff, branch: s.checkout?.branchName };
+    });
+    return { sessions: sessions.filter(s => !swarmId || s.swarmId === swarmId).map(projectRow),
+      swarms: visible, ...(!swarmId && this.combine.dashboard(hostConversationId, combineId)) };
   }
 
   openBoard(args) { return this.dashboard.open(args); }
@@ -90,9 +111,9 @@ export class SwarmController extends SessionManager {
     this.notify();
   }
 
-  swarmCreate({ workspace, title, goal, hostConversationId, background = false }) {
+  swarmCreate({ workflow, workspace, title, goal, hostConversationId, background = false }) {
     const swarmId = randomUUID();
-    const team = { swarmId, title, goal, workspace: project(workspace), hostConversationId, background,
+    const team = { swarmId, workflow, title, goal, workspace: project(workspace), hostConversationId, background,
       status: 'active', createdAt: now(), messages: [], wakes: 0 };
     this.swarms.set(swarmId, team);
     this.saveTeam(team);
@@ -266,9 +287,10 @@ export class SwarmController extends SessionManager {
     const workspace = project(args.workspace);
     if (args.swarmId && this.swarm(args.swarmId, true).workspace !== workspace) throw new Error('Review workspace differs from swarm.');
     const brief = await reviewBrief({ ...args, workspace });
-    const swarmId = args.swarmId || this.swarmCreate({ ...args, workspace, title: 'Code review', goal: args.target || 'uncommitted' }).swarmId;
+    const scope = reviewScope(args);
+    const swarmId = args.swarmId || this.swarmCreate({ ...args, workspace, title: 'Code review', goal: scope, workflow: 'review' }).swarmId;
     const name = 'review-' + randomUUID().slice(0, 8);
-    await this.workerSpawn({ swarmId, workspace, name, mode: 'readonly', role: 'reviewer', brief, provider: args.provider ?? this.settings.get('providers.review'),
+    await this.workerSpawn({ swarmId, workspace, name, mode: 'readonly', role: 'reviewer', workflow: 'review', reviewScope: scope, brief, provider: args.provider ?? this.settings.get('providers.review'),
       effort: args.effort, model: args.model, hostConversationId: args.hostConversationId });
     const { timedOut } = await this.workerWait({ swarmId, workers: [name], timeoutSeconds: args.timeoutSeconds ?? 45 });
     const result = await this.workerResult({ swarmId, name });

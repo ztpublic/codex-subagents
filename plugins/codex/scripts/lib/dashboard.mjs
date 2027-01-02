@@ -48,8 +48,9 @@ export class Dashboard {
     const scope = this.links.get(token);
     if (!scope) throw new Error('Invalid or expired board link. Open the board again.');
     if (write !== (action === 'board_post')) throw new Error('Unsupported dashboard operation.');
+    // Only selection goes through to the snapshot. Its scope always comes from the link.
+    if (action === 'snapshot') return this.controller.uiSnapshot(scope, args);
     const snapshot = this.controller.uiSnapshot(scope);
-    if (action === 'snapshot') return snapshot;
     const method = validateTool(action, args);
     if (['board_post', 'board_read', 'worker_result'].includes(action)) {
       if (!snapshot.swarms.some(s => s.swarmId === args.swarmId)) throw new Error('Unknown swarm.');

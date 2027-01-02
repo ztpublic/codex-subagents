@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dynamicTools, object, string } from './worker-tools.mjs';
 import { searchWorkspace } from './workspace-files.mjs';
-import { reviewBrief } from './review.mjs';
+import { parseReview, reviewBrief, reviewScope } from './review.mjs';
 import * as grok from './grok.mjs';
 import * as agy from './agy.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -12,7 +12,7 @@ import { StateStore, sanitizeName } from './state-store.mjs';
 import { buildMentionGraph, formatMessagesForWorker, parseMentions } from './board.mjs';
 import { cleanupWorktree, createWorkerWorktree, getWorktreeDiff, mergeWorktree } from './worktrees.mjs';
 import { CodexAppServerClient } from './codex-protocol.mjs';
-import { checkId, desktopMetadata, listSessions, matchesReply, isAnswer } from './desktop-sessions.mjs';
+import { checkId, desktopMetadata, listSessions, matchesReply, isAnswer, taskSummary } from './desktop-sessions.mjs';
 import { requireSidecar, SessionBridge } from './session-bridge.mjs';
 import { SessionManager } from './session-manager.mjs';
 import { SessionSpeed, serviceTier, isFast } from './session-speed.mjs';
@@ -43,27 +43,6 @@ function reviewTarget({ target = 'uncommitted', baseBranch, commit, customPrompt
   if (target === 'commit' && commit) return { type: 'commit', sha: commit, title: null };
   if (target === 'custom' && customPrompt?.trim()) return null;
   throw new Error('Specify uncommitted, baseBranch with baseBranch, commit with commit, or custom with customPrompt.');
-}
-
-function parseReview(text) {
-  try {
-    const parsed = JSON.parse(text);
-    if (Array.isArray(parsed?.findings)) return parsed;
-  } catch {
-    // Native exitedReviewMode.review uses Codex's plain-text review format.
-  }
-  const findings = [];
-  for (const line of text.split('\n')) {
-    const match = line.match(/^- (?:\[P([0-3])\] )?(.+) — (.+:\d+(?:-\d+)?)$/);
-    if (match) {
-      findings.push({ severity: severities[match[1]] ?? null, title: match[2], location: match[3], body: '' });
-    } else if (findings.length && line.startsWith('  ')) {
-      const last = findings.at(-1);
-      last.body = [last.body, line.trim()].filter(Boolean).join('\n');
-    }
-  }
-  const summary = text.split(/^(?:Full review comments|Review comment):/m)[0].trim();
-  return { summary: summary || findings.map(f => f.title).join('\n'), findings };
 }
 
 function instructions(w) {
@@ -103,9 +82,10 @@ function threadOptions(w) {
 
 function compactWorker(w) {
   const { name, role, status, mode, model, effort, threadId, turnId, currentStep, lastActivity,
-    diffStat, error, warning, handoff, cwd, worktree, killed, worktreeRemoved, tokenUsage, subagentActivity, createdAt, updatedAt } = w;
+    diffStat, error, warning, handoff, cwd, worktree, killed, worktreeRemoved, tokenUsage, subagentActivity, createdAt, updatedAt, owns } = w;
   return { provider: w.provider ?? 'codex', name, role, status, mode, model, effort, threadId, turnId, currentStep, lastActivity,
-    diffStat, error, warning, handoff, cwd, worktree, killed, worktreeRemoved, tokenUsage, subagentActivity, createdAt, updatedAt };
+    diffStat, error, warning, handoff, cwd, worktree, killed, worktreeRemoved, tokenUsage, subagentActivity, createdAt, updatedAt,
+    ...(owns?.length && { owns }) };
 }
 
 function workerResponse(w) {
@@ -387,11 +367,11 @@ export class SwarmController {
       { threadId, cursor, limit: 50, sortDirection: 'desc', deferImages: true }, 12000);
   }
 
-  swarmCreate({ title, goal = '', workspace, hostConversationId, background = false }) {
+  swarmCreate({ workflow, title, goal = '', workspace, hostConversationId, background = false }) {
     if (!workspace || !fs.statSync(workspace).isDirectory()) throw new Error('A workspace directory is required');
     if (background) requireSidecar(this.store, hostConversationId);
     const swarm = this.store.createSwarm({
-      swarmId: randomUUID(), title: title || goal.slice(0, 80) || 'AgentMux Swarm',
+      swarmId: randomUUID(), workflow, title: title || goal.slice(0, 80) || 'AgentMux Swarm',
       goal, workspace: path.resolve(workspace), hostConversationId, background,
     });
     this.#syncConversation(swarm, true);
@@ -500,7 +480,8 @@ export class SwarmController {
     sandboxToTurnPolicy(sandbox, cwd);
     return {
       projectWorkspace: params.projectWorkspace || (source && cwd === source.cwd ? projectWorkspace(source) : cwd),
-      swarmId, name, brief, provider, role: params.role || 'worker', model, effort, mode, cwd, sandbox,
+      swarmId, name, brief, provider, workflow: params.workflow ?? (swarm ? 'swarm' : 'bot'),
+      reviewScope: params.reviewScope, role: params.role || 'worker', model, effort, mode, cwd, sandbox,
       fast: provider === 'codex' ? this.speed.forNewSession(model) : undefined,
       sessionId: randomUUID(), hostConversationId: swarm ? swarm.hostConversationId : params.hostConversationId,
       sessionTitle: params.sessionTitle, forkThreadId: params.forkThreadId,
@@ -797,6 +778,7 @@ export class SwarmController {
         const diff = await getWorktreeDiff({ ...w.worktree, maxBytes: 0 });
         w.diffStat = diff.statText;
         w.filesChanged = diff.filesChanged;
+        w.changedFiles = diff.changedFiles;
       } catch (err) {
         w.warning = `Could not inspect worktree: ${err.message}`;
       }
@@ -1177,8 +1159,10 @@ export class SwarmController {
       'Return an empty findings array if none are substantiated.',
       params.customPrompt,
     ].join('\n');
+    const scope = reviewScope(params);
+    const team = params.swarmId || this.swarmCreate({ ...params, title: 'Code review', goal: scope, workflow: 'review' }).swarmId;
     const reviewer = this.#prepareSession({
-      swarmId: params.swarmId, workspace: params.workspace, hostConversationId: params.hostConversationId,
+      swarmId: team, workflow: 'review', reviewScope: scope, workspace: params.workspace, hostConversationId: params.hostConversationId,
       name, provider, model: params.model, role: 'independent reviewer', mode: 'readonly', effort, brief,
     });
     const { swarmId } = reviewer;
@@ -1188,14 +1172,14 @@ export class SwarmController {
     launch.catch(error => this.#log(reviewer, `Review failed to start. ${error.message}\n`));
     const { timedOut } = await this.#wait({ swarmId, workers: [name], timeoutSeconds }, true);
     const w = this.#worker(swarmId, name);
-    const report = parseReview(w.finalMessage || w.handoff?.summary || '');
+    const { structured: _, ...report } = parseReview(w.finalMessage || w.handoff?.summary || '');
     return {
       swarmId, provider, threadId: w.threadId, workerName: name, timedOut, status: w.status,
       review: report, findings: report.findings, finalMessage: w.finalMessage, error: w.error,
     };
   }
 
-  async uiSnapshot({ swarmId, hostConversationId, opening = false, scopeFromSwarm = false, sessionPage = 0,
+  async uiSnapshot({ swarmId, combineId, hostConversationId, opening = false, scopeFromSwarm = false, sessionPage = 0,
     archived = false, dashboardView } = {}) {
     if (!opening) await this.speed.refresh(() => this.#ensureClient());
     // A swarm-only conversation entry must be scoped on the very first
@@ -1214,10 +1198,14 @@ export class SwarmController {
     // Projects paginates every managed session together. Do not select a
     // default roster or read its Board here, even for a foreground swarm.
     if (dashboardView === 'projects') {
-      const base = { dashboardView, swarms, hostConversationId, newSessionSpeed: this.speed.defaults(),
+      const base = { dashboardView, swarms, ...(!unbound && this.combine.dashboard(hostConversationId)),
+        hostConversationId, newSessionSpeed: this.speed.defaults(),
         ...(unbound && { scopeFromSwarm: true }) };
       return this.#dashboardSessions(base, all, { unbound, opening, archived, sessionPage });
     }
+    if (combineId && (swarmId || dashboardView !== 'swarms')) throw new Error('Select a single run.');
+    const runs = dashboardView === 'swarms' && !unbound ? this.combine.dashboard(hostConversationId, combineId) : {};
+    if (combineId) return { dashboardView, hostConversationId, swarms, ...runs };
     const active = hostConversationId && this.store.foregroundActive(hostConversationId);
     // Older index rows lack the background flag. Resolve them in memory only.
     const background = all.filter(s => s.status === 'active' &&
@@ -1228,11 +1216,24 @@ export class SwarmController {
     if (!projectOverview) swarmId ??= active?.swarmId ?? foreground?.swarmId ??
       swarms.find(s => s.status === 'active')?.swarmId ?? swarms[0]?.swarmId;
     const swarm = selected ?? (swarmId ? this.#swarm(swarmId) : null);
-    const workers = swarm ? this.#roster(swarmId) : [];
-    const board = swarm ? this.store.readBoardMessages(swarmId, { limit: Infinity }) : { messages: [], headSeq: 0 };
-    const graph = buildMentionGraph(board.messages, [...workers, ...(swarm?.relays ?? [])]);
-    board.messages = board.messages.slice(-200);
-    const base = { swarms, swarm, workers, board, graph, hostConversationId, health: this.health(),
+    const workers = swarm ? Object.values(this.store.getWorkers(swarmId)).map(w => {
+      const row = compactWorker(w);
+      if (!dashboardView) return row;
+      const review = w.workflow === 'review' || w.role === 'independent reviewer';
+      const result = w.finalMessage || w.handoff?.summary;
+      return { ...row, workflow: w.workflow, reviewScope: w.reviewScope,
+        ...(Array.isArray(w.changedFiles) && w.changedFiles.length && { filesChanged: w.changedFiles.slice(0, 80) }),
+        taskSummary: taskSummary(w.reviewScope || w.brief),
+        ...(review && result ? { review: parseReview(result) } : { result: w.finalMessage }) };
+    }) : [];
+    // Legacy MCP callers still receive the shared board. The Runs pane never
+    // reads its message file or computes a mention graph on every poll.
+    if (!dashboardView) {
+      const board = swarm ? this.store.readBoardMessages(swarmId, { limit: Infinity }) : { messages: [], headSeq: 0 };
+      runs.graph = buildMentionGraph(board.messages, [...workers, ...(swarm?.relays ?? [])]);
+      runs.board = { ...board, messages: board.messages.slice(-200) };
+    }
+    const base = { swarms, swarm, workers, ...runs, hostConversationId, health: this.health(),
       ...(dashboardView && { dashboardView }),
       ...(!opening && { newSessionSpeed: this.speed.defaults() }),
       ...(projectOverview && { projectOverview: true }), ...(unbound && { scopeFromSwarm: true }) };
@@ -1254,7 +1255,7 @@ export class SwarmController {
     } catch {
       // Never reset or overwrite a broken watch file. The original swarm,
       // board, logs and controls remain usable until a later poll recovers.
-      return { ...base, managedSessions: [], sessionWarning: 'Session controls unavailable. Check the session bridge. Swarm controls are still available.' };
+      return { ...base, managedSessions: [], sessionWarning: 'Session details unavailable. Check the session bridge.' };
     }
   }
 

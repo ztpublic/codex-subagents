@@ -61,7 +61,7 @@ function tool(name, method, description, properties, required = [], _meta) {
 
 export const TOOLS = [
   tool('swarm_create', 'swarmCreate', 'Create one shared Board for peer coordination or an explicit Swarm request. For independent Bot tasks use session_create without swarmId.',
-    { title: string, goal: string, workspace, hostConversationId,
+    { title: string, goal: string, workspace, hostConversationId, workflow,
       background: { ...flag, description: 'Opt in to Sidecar completion messages instead of blocking the host turn.' } },
     ['title', 'goal', 'workspace']),
   tool('swarm_add_session', 'swarmAddSession', 'Give an existing managed session a role in this bot’s swarm. No new turn. Native members get Board tools. Relay participants need explicit forwarding by the coordinator.',
@@ -156,7 +156,7 @@ export const TOOLS = [
     { combineId, cancel: flag }, ['combineId']),
   tool('open_board', 'uiSnapshot', 'Open the live AgentMux dashboard. Pass your root hostConversationId for this bot. Omit both IDs for the global dashboard.',
     { swarmId, hostConversationId }, [], dashboard),
-  tool('ui_snapshot', 'uiSnapshot', 'Refresh dashboard data.', { swarmId, hostConversationId, scopeFromSwarm: flag, sessionPage: count, archived: flag, dashboardView }, [], appOnly),
+  tool('ui_snapshot', 'uiSnapshot', 'Refresh dashboard data.', { swarmId, combineId, hostConversationId, scopeFromSwarm: flag, sessionPage: count, archived: flag, dashboardView }, [], appOnly),
   tool('ui_archive', 'uiArchive', 'Archive or restore selected dashboard cards only.', {
     swarmId, hostConversationId, scopeFromSwarm: flag, sessionPage: count, archive: flag, dashboardView,
     items: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', additionalProperties: false,
@@ -236,7 +236,7 @@ function compact(data) {
         if (key === 'logTail' && value.length > chars) return '…' + value.slice(1 - chars);
         return clip(value, chars);
       }
-      if (Array.isArray(value) && value.length > items && !['swarms', 'workers', 'sessions', 'managedSessions'].includes(key)) {
+      if (Array.isArray(value) && value.length > items && !['swarms', 'combines', 'workers', 'sessions', 'managedSessions'].includes(key)) {
         return /messages|board|events|logs/i.test(key) ? value.slice(-items) : value.slice(0, items);
       }
       return value;
@@ -346,7 +346,7 @@ export async function callTool(daemonClient, name, args = {}) {
     if (data.error && data.truncated && route.method === 'uiSnapshot' && raw.swarm) {
       // Session extras must never make a previously valid swarm unreadable.
       const { desktop, managedSessions, ...base } = raw;
-      data = compact({ ...base, truncated: true, sessionWarning: 'Session controls hidden on this large board. Swarm controls are still available.' });
+      data = compact({ ...base, truncated: true, sessionWarning: 'Some session details are hidden for this large run.' });
     }
     if (data.error) return result(String(data.error), data, true);
     if (['sessionList', 'sessionStatus', 'sessionHistory'].includes(route.method)) return jsonResult(data);

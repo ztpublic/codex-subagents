@@ -4,10 +4,54 @@ import { getWorktreeDiff, inspectGitWorkspace } from './worktrees.mjs';
 
 const exec = promisify(execFile);
 const limit = 120000;
+const severities = ['Critical', 'High', 'Medium', 'Low'];
 
 async function git(cwd, ...args) {
   const { stdout } = await exec('git', args, { cwd, maxBuffer: 10 * 1024 * 1024, timeout: 30000 });
   return stdout.trimEnd();
+}
+
+export function reviewScope({ target, baseBranch, commit, customPrompt }) {
+  if (target === 'baseBranch') return 'Changes since ' + baseBranch;
+  if (target === 'commit') return 'Commit ' + commit;
+  if (target === 'custom') return customPrompt.trim().slice(0, 240);
+  return 'Uncommitted changes';
+}
+
+export function parseReview(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return { summary: '', findings: [], structured: false };
+  const fenced = raw.match(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i)?.[1] ?? raw;
+  try {
+    const parsed = JSON.parse(fenced);
+    if (Array.isArray(parsed?.findings)) {
+      return {
+        summary: typeof parsed.summary === 'string' ? parsed.summary : '',
+        findings: parsed.findings.filter(f => f && typeof f === 'object').map(f => ({
+          severity: severities.includes(f.severity) ? f.severity : null,
+          location: typeof f.location === 'string' ? f.location : '',
+          title: typeof f.title === 'string' ? f.title : '',
+          body: typeof f.body === 'string' ? f.body : '',
+          ...(typeof f.fix === 'string' && f.fix ? { fix: f.fix } : {}),
+        })),
+        structured: true,
+      };
+    }
+  } catch {
+    // Native exitedReviewMode.review uses Codex's plain-text review format.
+  }
+  const findings = [];
+  for (const line of raw.split('\n')) {
+    const match = line.match(/^- (?:\[P([0-3])\] )?(.+) — (.+:\d+(?:-\d+)?)$/);
+    if (match) {
+      findings.push({ severity: severities[match[1]] ?? null, title: match[2], location: match[3], body: '' });
+    } else if (findings.length && line.startsWith('  ')) {
+      const last = findings.at(-1);
+      last.body = [last.body, line.trim()].filter(Boolean).join('\n');
+    }
+  }
+  const summary = raw.split(/^(?:Full review comments|Review comment):/m)[0].trim();
+  return { summary: summary || findings.map(f => f.title).join('\n'), findings, structured: findings.length > 0 };
 }
 
 // Give the reviewer an actual patch, even when the ACP agent cannot run a terminal.

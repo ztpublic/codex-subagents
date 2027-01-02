@@ -79,7 +79,7 @@ export const TOOLS = [
   tool('session_worktree', 'Inspect, land or remove the managed checkout. Only land verified, authorized edits.',
     { ...session, ...worktree }, ['threadId', 'action']),
   tool('swarm_create', 'Create one shared board for a team of workers.',
-    { title: string, goal: string, workspace, hostConversationId, background: flag }, ['title', 'goal', 'workspace']),
+    { title: string, goal: string, workspace, hostConversationId, workflow, background: flag }, ['title', 'goal', 'workspace']),
   tool('swarm_add_session', 'Assign an idle managed session to this team.',
     { ...session, swarmId, name, role: string, expectedTurnId }, ['swarmId', 'threadId', 'name']),
   tool('swarm_remove_session', 'Release a team role and keep the independent session.',
@@ -105,9 +105,9 @@ export const TOOLS = [
     { swarmId, ...boardPost }, ['swarmId', 'text']),
   tool('board_read', 'Read shared messages, roster and mention graph.', { swarmId, ...boardRead }, ['swarmId']),
   {
-    ...tool('open_board', 'Show the live AgentMux board beside this chat. Pass hostConversationId or swarmId, or threadId for one session. Omit IDs only for the all-sessions view.',
+    ...tool('open_board', 'Show the live AgentMux dashboard beside this chat. Pass hostConversationId or swarmId, or threadId for one session. Omit IDs only for the all-sessions view.',
       { swarmId, hostConversationId, threadId: string }),
-    title: 'AgentMux Board',
+    title: 'AgentMux Dashboard',
     annotations: { readOnlyHint: true, openWorldHint: false },
     _meta: { ui: { resourceUri: BOARD_URI }, 'openai/ui': { entrypoints: [{ type: 'thread' }] } },
   },
@@ -182,7 +182,7 @@ export async function callTool(daemon, name, args = {}, token, supportsApps = fa
     else data = await daemon.call(method, args, { timeoutMs: 350000 });
     if (name === 'open_board') {
       data.presentation = supportsApps ? 'mcp-app' : 'in-app-browser';
-      data.instructions = 'If the board is not already visible, show its URL in a visible built-in browser tab (iab) beside this chat. Keep it open. If unavailable, give the user the private link. Only launch an external browser on request.';
+      data.instructions = 'If the dashboard is not already visible, show its URL in a visible built-in browser tab (iab) beside this chat. Keep it open. If unavailable, give the user the private link. Only launch an external browser on request.';
     }
     return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data };
   } catch (error) {

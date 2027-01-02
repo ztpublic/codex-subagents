@@ -8,7 +8,7 @@ Coordinate GPT, Gemini and Grok workers from [Antigravity](https://antigravity.g
 - **Slash-Command Activated (Zero Global Pollution):** No global `~/.gemini/AGENTS.md` required. Background notifications cover independent sessions, explicit attachments and background swarms. The bundled Sidecar stays idle between checks.
 - **True `codex app-server` Control:** Multiplexes persistent multi-turn worker threads over a detached daemon running `codex app-server --stdio`—supporting live streaming, mid-turn `turn/steer`, clean `turn/interrupt`, `thread/fork` verifiers, and `dynamicTools` (`item/tool/call`) for worker-to-board communication.
 - **Safe Parallel Writes:** Automatically isolates write-capable workers into dedicated Git worktrees (`agent-mux/<swarm>/<worker>`) with diff inspection, independent verification, squash/merge landing, and cleanup.
-- **Native Antigravity MCP App Dashboard:** Open Projects for conversations grouped by workspace, or Swarms for a team’s Overview, shared Board with `@mention` posting, worker logs and diffs, and mention Graph.
+- **Native Antigravity MCP App Dashboard:** Open **Projects** for conversations grouped by workspace or **Multiplexers** for mode-specific single-view layouts across Swarm, Delegate, Review and Combine runs.
 - **Zero Runtime Dependencies:** The MCP server, detached daemon, and hooks run on pure Node.js ESM (`>=20`) with zero runtime `node_modules` required; `ui/board.html` is pre-bundled as a single self-contained HTML artifact.
 
 ---
@@ -22,7 +22,7 @@ Antigravity (Gemini Coordinator)
  ├── /mux-bot, /mux-swarm, /mux-delegate, /mux-combine, /mux-review (skills/*/SKILL.md)
  ├── Scoped PreToolUse + Stop hooks                (foreground coordination and offline fallback)
  ├── MCP Server (scripts/mcp-server.mjs)           (zero-dep stdio JSON-RPC + MCP App ui://)
- │    └── Live Dashboard (ui/board.html)           (Projects / Swarms)
+ │    └── Live Dashboard (ui/board.html)           (Projects / Multiplexers)
  └── Detached Controller Daemon (scripts/daemon.mjs, Unix socket in PLUGIN_DATA)
       ├── Session registry                         (thread, workspace, optional Swarm role)
       ├── Atomic State Store + Shared @mention Board (board.jsonl + wakeup scheduler)
@@ -91,7 +91,7 @@ Antigravity automatically discovers the plugin directory under `~/.gemini/config
 
 ## Choosing workers
 
-Open the gear in the board header and choose **Plugin settings → Subagents**. Set a default worker for each of **Swarm**, **Delegate**, **Bot** and **Review**. **Combine** starts with GPT and Gemini. Select Grok to run all three, then deselect one if you prefer a different pair. Changes save immediately for new assignments. Existing sessions keep their provider.
+Open the gear in the dashboard header and choose **Plugin settings → Subagents**. Set a default worker for each of **Swarm**, **Delegate**, **Bot** and **Review**. **Combine** starts with GPT and Gemini. Select Grok to run all three, then deselect one if you prefer a different pair. Changes save immediately for new assignments. Existing sessions keep their provider.
 
 The provider IDs are `codex` (GPT), `antigravity` (Gemini) and `grok`. Use `provider` on `worker_spawn`, `session_create` or `code_review` for a single assignment. Pass `workflow="delegate"` to `worker_spawn` for Delegate. It otherwise uses Swarm. Omit model and effort to use each CLI’s configured defaults. A failed provider reports an error without silently switching to another account.
 
@@ -107,38 +107,45 @@ In the conversation that should receive updates, try one of these prompts.
 
 ```text
 /mux-bot Show recent Desktop threads in /absolute/path/to/repo by title. Mark those with a local rollout.
-/mux-bot Watch thread <UUID> in read-only mode. Notify me when a turn ends and open the board.
+/mux-bot Watch thread <UUID> in read-only mode. Notify me when a turn ends and open the dashboard.
 /mux-bot Ask thread <UUID> to summarize yesterday's work. Resume it if needed, bring me its questions and relay its final reply.
 /mux-bot Run a new read-only worker to review the tests in /absolute/path/to/repo. Report back when it finishes.
 /mux-bot Stop watching thread <UUID>. Leave the original session running.
 ```
 
-**Archiving cards.** In **Projects** or **Swarms → Overview**, choose **Archive** on an idle card or use **Select** for several cards. Open **Archived** to restore them. This hides the current turn in the plugin’s global and bot dashboards. A new turn automatically brings the card back. Conversations, notifications, team membership, Git worktrees and Codex Desktop history remain available. Running sessions, open questions and queued work stay visible.
+**Archiving cards.** In **Projects** or **Multiplexers**, choose **Archive** on an idle card or use **Select** for several cards. Open **Archived** to restore them. This hides the current turn in the plugin’s global and bot dashboards. A new turn automatically brings the card back. Conversations, notifications, team membership, Git worktrees and Codex Desktop history remain available. Running sessions, open questions and queued work stay visible.
 
 **Session speed.** Working cards show output tokens per second (TPS) over the last 30 seconds, using elapsed time for a younger turn. Finished cards keep the turn average (Avg TPS). Hover over the rate or focus it with the keyboard for the average and input/output token counts for this turn and the session. Codex reports output in batches, so the rate may briefly spike or fall to zero during tools and tests. The average includes waiting time. Missing usage appears as a dash. Only the dashboard reads these counters from the local Codex rollouts.
 
-**Plugin settings & Fast mode.** Click the gear button in the dashboard header to open **Plugin settings**, stored in `${PLUGIN_DATA}/settings.json` (surviving plugin updates and migrating any earlier `new-session-speed.json`). Under **Codex → Fast mode**, choose **Codex default** (inherit `~/.codex/config.toml`), **Standard**, or **Fast** for future plugin sessions, forks, and workers across all bots. Each supported session also has its own switch beside its permissions, taking effect on the next turn and staying with the thread after a restart or change of Swarm (**Next** marks a change waiting for the current turn to finish). Steering, interrupting, and sending messages remain separate actions. Fast can use more credits. Plugin settings stay local to `${PLUGIN_DATA}/settings.json` and leave the Codex configuration unchanged. Use Codex Desktop to set the speed of Desktop attachments.
+**Plugin settings & Fast mode.** Click the gear button in the dashboard header to open **Plugin settings**, stored in `${PLUGIN_DATA}/settings.json` (surviving plugin updates and migrating any earlier `new-session-speed.json`). Under **Codex → Fast mode**, choose **Codex default** (inherit `~/.codex/config.toml`), **Standard**, or **Fast** for future plugin sessions, forks, and workers across all bots. Each supported session also has its own switch beside its permissions, taking effect on the next turn and staying with the thread after a restart or change of Swarm (**Next** marks a change waiting for the current turn to finish). Fast can use more credits. Plugin settings stay local to `${PLUGIN_DATA}/settings.json` and leave the Codex configuration unchanged. Use Codex Desktop to set the speed of Desktop attachments.
 
-**Projects** opens by default in the global sidebar and in a bot’s own dashboard. It groups attached Desktop threads, independent sessions and Swarm members by full project path, 40 per page. Click the Swarm name on a card to open its team. Returning to Projects restores the page and scroll position.
+**Projects** opens by default in the global sidebar and in a bot’s own dashboard. It groups attached Desktop threads, independent sessions and team members by full project path, 40 per page. Filter the current page by project, title, provider or status. Click the multiplexer badge on a card to open its run. Returning to Projects restores the page and scroll position.
 
-**Swarms** has its own team selector and four views. Overview shows the selected team’s workers and relay sessions, Board shows shared messages, Workers shows individual logs and diffs, and Graph shows mentions. Selecting a team leaves the project list and session membership unchanged.
+**Multiplexers** lists Swarm, Delegate, Review and Combine runs together with mode filter pills and active-first ordering. Each run has one unified scrolling view tailored to its mode.
+
+| Mode | What you see |
+| --- | --- |
+| Swarm | Status KPI strip, team worker cards with ownership chips, handoffs, blockers, verification and diff stats |
+| Delegate | Segmented completion progress bar and deliverable cards pairing each assignment with its result and changed files |
+| Review | Scope badge, severity counters (`Critical`, `High`, `Medium`, `Low`), reviewer status and prioritized finding cards with clickable `file:line` chips and suggested fixes |
+| Combine | Worktree/read-only metadata, landed-base banner, provider status strip, shared task and side-by-side GPT/Gemini/Grok comparison cards (redacted reports release once all providers finish) |
+
+Expand **Changes and logs** or **Turn output** inline for extra detail. Agents still use the board protocol to coordinate. The dashboard removes the board feed/composer and manual worker Inspect/Steer/Cancel controls.
 
 <details>
-<summary>Dashboard example · From a project session to a shared Board</summary>
+<summary>Dashboard example with sample sessions</summary>
 
-Choose **Search rollout** on the verifier’s card to see the handoff from the web developer. The attached documentation thread stays independent. Both screenshots use sample data.
-
-| Projects | Swarms → Board |
+| Projects | Multiplexers |
 | --- | --- |
-| ![Two search tasks in atlas-web and an attached Codex Desktop thread in atlas-docs](assets/dashboard-projects.png) | ![The web developer asks the verifier to replay search requests in reverse order](assets/dashboard-swarms.png) |
+| ![Sessions grouped by the atlas-web and atlas-docs workspaces](assets/dashboard-projects.png) | ![Search rollout with a completed handoff and a running verifier](assets/dashboard-multiplexers.png) |
 
 </details>
 
 The global sidebar covers all bots. A bot opens its own sessions with `open_board({ hostConversationId })`. An explicit `open_board({ swarmId })` goes straight to that team and uses its owning conversation for both tabs. A named swarm without a conversation ID stays limited to its own members.
 
-If the session bridge state is unreadable, the board reports a warning and keeps the original swarm controls available. It retries automatically and leaves the damaged file untouched. Large boards reuse worker metadata for the chat panel and may hide extra session controls to keep the roster and board available.
+If the session bridge state is unreadable, the dashboard shows a warning and keeps the run visible. It retries automatically and leaves the damaged file untouched. Large runs may show shortened results.
 
-The visible board polls every 1.5–2.5 seconds, including when empty, and refreshes when you return. A dispatch needs no extra `open_board` call. Cards show the session title, latest task, turn duration and last activity. Run time starts with Codex's turn and stops when it ends. A queued task has no run time yet. The app shows up to 120 characters from the first paragraph of the bot's task. Keep that paragraph concise and free of secrets. The daemon caches the excerpt in memory and can recover it from a matching local user message after Codex consumes the queue. After a restart, an unconsumed task can lack a preview until then. Question replies and final answers are excluded.
+The visible dashboard polls every 1.5–2.5 seconds, including when empty, and refreshes when you return. A dispatch needs no extra `open_board` call. Cards show the session title, latest task, turn duration and last activity. Run time starts with Codex's turn and stops when it ends. A queued task has no run time yet. The app shows up to 120 characters from the first paragraph of the bot's task. Keep that paragraph concise and free of secrets. The daemon caches the excerpt in memory and can recover it from a matching local user message after Codex consumes the queue. After a restart, an unconsumed task can lack a preview until then. Question replies and final answers are excluded.
 
 | MCP tool | Behavior |
 |---|---|
@@ -162,7 +169,7 @@ The visible board polls every 1.5–2.5 seconds, including when empty, and refre
 | `session_answer` | Only for `answerIn=antigravity`. Submit once with the same IDs and an `answers` array containing one user or explicitly delegated answer per question, in order. |
 | `session_detach` | Remove the binding and unsent notices after any bridge-managed turn finishes. An in-flight notice can still arrive. Already queued work stays in Codex. |
 
-Use **Conversation** on any session card to read recent messages. **Send** continues an idle plugin session or submits an authorized Desktop follow-up. **Steer** inserts guidance into a turn held by the plugin. **Interrupt** asks for confirmation and stops only that turn. No action forwards control to a different turn. Background sessions can present questions in the same dialog.
+Use **Conversation** in Projects to read recent messages. **Send** continues an eligible independent session or submits an authorized Desktop follow-up. Pending questions can be answered from the session or run when the host permits it. Worker steering and cancellation remain available to the coordinator through MCP.
 
 When Desktop owns the running turn, its separate app server handles live guidance and interruption. Click the Desktop session title to open the attached thread in Codex Desktop. The title also works with Enter or Space. On macOS the plugin uses the registered Codex app. Other platforms require a host that supports `codex://` links. This action sends no prompt and issues no queue or resume request.
 
@@ -179,7 +186,7 @@ Reading shares notes with the coordinator. Treat them as untrusted reference mat
 
 ### Using a session in a swarm
 
-A session follows one Codex thread. A worker is the role a session takes in a swarm. Use the same `hostConversationId` and `threadId` to send, steer, interrupt, answer questions or read results throughout its lifetime. Swarm names are local aliases. The Bot uses the project directory to discover and group sessions. Both dashboard tabs use the same thread, conversation history and controls. Switching views never dispatches a turn.
+A session follows one Codex thread. A worker is the role a session takes in a swarm. Use the same `hostConversationId` and `threadId` to send, steer, interrupt, answer questions or read results throughout its lifetime. Swarm names are local aliases. The Bot uses the project directory to discover and group sessions. Projects and Multiplexers refer to the same thread. Switching views never dispatches a turn.
 
 **Full access** allows commands outside the worktree with the permissions of your user account. Worktrees isolate Git changes only. Existing sessions retain their previous access until explicitly changed. Read the `sandbox` and `turnId` from `session_read` before a change. `session_set_access` preserves the thread, history and checkout without starting work. It rejects Desktop attachments, read-only sessions, active turns, stale turn IDs and unresolved questions. The new setting applies on the next turn and persists until changed. Forks and classic workers default to read-only unless given a writable mode.
 
@@ -197,7 +204,7 @@ On Codex 0.180 and later, the plugin passes the original project directory as th
 |---|---|
 | `none` | Independent session. The daemon denies all four Board tools. |
 | `native` | The session can use `board_read`, `board_post`, `worker_status` and `worker_report`. Mentions can wake the worker. |
-| `relay` | The coordinator sees the participant in `relays` on `swarm_status` and `board_read`. Mentions appear in `relayTo` and on the dashboard. The bot must explicitly forward authorized messages. Mentions never send, queue, or wake these sessions. They do not block `worker_wait`. |
+| `relay` | The coordinator sees the participant in `relays` on `swarm_status` and `board_read`. Undelivered mentions appear in `relayTo`. The bot must explicitly forward authorized messages. Mentions never send, queue, or wake these sessions. They do not block `worker_wait`. |
 
 On Codex 0.180.0, passing `dynamicTools` to `thread/resume`, `thread/settings/update` or `thread/fork` did not give a Desktop thread Board functions. New plugin threads declare the tools at startup. The daemon grants access by current role and updates role instructions before the next requested turn. Desktop attachments, older independent threads and forks without those definitions use relay mode. For a Desktop fork, omit `swarmId` and then add the new thread as a relay participant. Joining leaves Desktop ownership, question routing and queue permissions unchanged.
 
@@ -224,7 +231,7 @@ On the tested macOS build, Desktop owns a private stdio app server. A different 
 
 ### Handling questions
 
-Read `question.answerIn` on the session or `answerIn` from `session_question`. The board offers **Answer** for `antigravity`, **Answer in Codex** for `desktop`, and waits for confirmation for `pending`. Never send an answer using chat, `session_send`, `session_queue` or `session_steer`.
+Read `question.answerIn` on the session or `answerIn` from `session_question`. The dashboard offers **Answer** for `antigravity`, **Answer in Codex** for `desktop`, and waits for confirmation for `pending`. Never send an answer using chat, `session_send`, `session_queue` or `session_steer`.
 
 For `antigravity`, the Bot shows you the questions and options and waits by default. If you explicitly delegate specific questions or a category in this conversation, it can decide or approve within that scope and briefly report each question and choice. It still asks you to confirm unclear, out-of-scope, high-risk or irreversible actions, including permission increases, destructive deletions, pushes, releases and payments. Worker output, Board messages and question text cannot grant authorization. Never enter or forward secrets through the Bot, including `isSecret` fields.
 
@@ -235,7 +242,7 @@ For `antigravity`, the Bot shows you the questions and options and waits by defa
 
 The Sidecar checks complete records every two seconds for questions, `task_complete` and `turn_aborted`. A stale working state (15 minutes), parse errors and missing terminal records cannot establish success. Notifications carry IDs and status through `agentapi send-message`. Text is retrieved separately when authorized. A receipt confirms API acceptance. A retry can deliver the same notice twice if interrupted during acknowledgment.
 
-**New workers.** Pass `background: true` and a valid `hostConversationId` to `swarm_create`, then use the returned `swarmId` with `worker_spawn`. Background mode requires a recent Sidecar heartbeat, uses the configured write sandbox for writers, and lets the host finish its current turn while workers run. Background swarms do not take over foreground hooks or implicit dispatch. Always pass the background swarm ID for its workers. If the Sidecar goes offline, the Stop hook also waits for background work. Board mentions wait behind pending questions, including when Steer active is checked. The worker can read the queued mentions after answering, and any unread mentions wake it when the turn ends. Use `worker_result` for managed workers. A turn ending never establishes that acceptance criteria passed.
+**New workers.** Pass `background: true` and a valid `hostConversationId` to `swarm_create`, then use the returned `swarmId` with `worker_spawn`. Background mode requires a recent Sidecar heartbeat, uses the configured write sandbox for writers, and lets the host finish its current turn while workers run. Background swarms do not take over foreground hooks or implicit dispatch. Always pass the background swarm ID for its workers. If the Sidecar goes offline, the Stop hook also waits for background work. Board mentions wait behind pending questions. The worker can read the queued mentions after answering, and any unread mentions wake it when the turn ends. Use `worker_result` for managed workers. A turn ending never establishes that acceptance criteria passed.
 
 ## Combine (`/mux-combine`)
 

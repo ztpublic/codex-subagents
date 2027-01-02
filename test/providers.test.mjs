@@ -36,6 +36,74 @@ async function setup(t, host, extraEnv = {}) {
 
 for (const host of ['codex', 'antigravity']) {
   const other = host === 'codex' ? 'antigravity' : 'codex';
+  test(host + ' dashboard labels real runs and isolates Combine reports from other conversations', async t => {
+    const { c, base, combine, dataDir } = await setup(t, host);
+    const { hostConversationId } = base;
+    const viewer = async scope => {
+      if (host === 'antigravity') return (args = {}) =>
+        c.uiSnapshot({ ...scope, dashboardView: 'swarms', ...args });
+      const { url } = await c.openBoard(scope);
+      const token = new URL(url).pathname.split('/')[1];
+      return async ({ swarmId: selectedSwarmId, ...args } = {}) =>
+        c.uiBoard({ token, action: 'snapshot', args: { selectedSwarmId, ...args } });
+    };
+    const view = await viewer({ hostConversationId });
+    const otherView = await viewer({ hostConversationId: randomUUID() });
+    const { swarmId } = c.swarmCreate({ ...base, title: 'Look up error', goal: 'Evidence' });
+    const { threadId } = await c.workerSpawn({ swarmId, workflow: 'delegate', name: 'reader',
+      provider: 'grok', mode: 'readonly', brief: 'Read the tests' });
+    await c.workerWait({ swarmId, timeoutSeconds: 5 });
+    c.boardPost({ swarmId, text: 'Board content stays outside the dashboard.' });
+    const review = await c.codeReview({ ...base, provider: 'grok', target: 'custom',
+      customPrompt: 'Check the tests', timeoutSeconds: 5 });
+    const team = await view({ swarmId });
+    assert.equal(team.swarms.find(s => s.swarmId === swarmId).workflow, 'delegate');
+    assert.equal(team.swarms.find(s => s.swarmId === review.swarmId).workflow, 'review');
+    assert.doesNotMatch(JSON.stringify(team), /Board content stays|mentionGraph/);
+    const read = (snap, id) => (snap.workers || snap.swarms.find(s => s.swarmId === id).workers)[0];
+    assert.equal(read(team, swarmId).taskSummary, 'Read the tests');
+    assert.match(read(team, swarmId).result, /grok answer/);
+    const reviewer = read(await view({ swarmId: review.swarmId }), review.swarmId);
+    assert.equal(reviewer.reviewScope, 'Check the tests');
+    assert.match(reviewer.review?.summary || reviewer.result, /grok answer/);
+    const { combineId, nativeToken: token } = await combine.combineStart({
+      ...base, providers: [host, 'grok'], mode: 'readonly', task: 'Check both', title: 'Two approaches',
+    });
+    const file = dataDir + '/combine/' + combineId + '/run.json';
+    for (let i = 0; i < 100 && combine.workers.size; ++i) await sleep(20);
+    assert.equal(combine.workers.size, 0);
+    const before = fs.readFileSync(file, 'utf8');
+    const current = await view({ combineId });
+    assert.equal(current.combine.status, 'running');
+    assert.equal(current.combine.workers.length, 2);
+    assert.ok(current.combine.workers.every(w => !w.handoff));
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    assert.equal(combine.activeCount(), 1);
+    assert.deepEqual((await otherView()).combines, []);
+    await assert.rejects(otherView({ combineId }), /Unknown Combine/);
+    if (host === 'codex') {
+      const single = await viewer({ threadId });
+      const isolated = await single({ combineId, hostConversationId });
+      assert.ok(!isolated.combine && !isolated.combines);
+    } else {
+      const unbound = c.swarmCreate({ workspace: base.workspace, title: 'Unbound' });
+      const limited = await c.uiSnapshot({ swarmId: unbound.swarmId, dashboardView: 'swarms', scopeFromSwarm: true });
+      assert.ok(!limited.combines);
+    }
+    await combine.combineSubmit({ combineId, token, summary: 'Validated ' + token, verification: 'Checked' });
+    const ready = await view({ combineId });
+    assert.equal(ready.combine.status, 'ready');
+    assert.equal(ready.combine.workers.find(w => w.provider === host).handoff.summary, 'Validated <redacted>');
+    assert.doesNotMatch(JSON.stringify(ready.combine), /nativeToken|threadId|turnId|workerPrompt|worktreeRoot/);
+    assert.ok(!JSON.stringify(ready).includes(token));
+    assert.equal((await view({ swarmId })).combines[0].combineId, combineId);
+    await combine.combineCleanup({ combineId });
+    const { Combine } = await import('../plugins/' + host + '/scripts/lib/combine.mjs');
+    const recovered = new Combine({ dataDir, host }).dashboard(hostConversationId, combineId);
+    assert.equal(recovered.combine.status, 'cleaned');
+    assert.equal(recovered.combine.workers.find(w => w.provider === host).handoff.verification, 'Checked');
+  });
+
   test(host + ' keeps saved effort scoped to the requested model, including effortless follow-ups', async t => {
     const { c, save, base, combine } = await setup(t, host, { MOCK_EFFORTLESS: '1' });
     save({

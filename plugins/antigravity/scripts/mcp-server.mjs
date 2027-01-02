@@ -16,7 +16,7 @@ const waits = new CombineWaitClients();
 const resource = {
   uri: APP_URI,
   name: 'AgentMux Dashboard',
-  description: 'Live AgentMux board, worker roster, diffs, and mention graph',
+  description: 'Monitor project sessions and Multiplexers (Swarm, Delegate, Review, Combine)',
   mimeType: APP_MIME_TYPE,
   _meta: { ui: { prefersBorder: false } },
 };

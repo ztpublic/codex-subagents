@@ -151,6 +151,7 @@ export class StateStore {
     const { swarmId, title, goal, workspace, hostConversationId, status, createdAt, updatedAt, workerCount } = swarm;
     writeJson(this.swarmPath(swarmId, 'swarm.json'), swarm);
     const summary = { swarmId, title, goal, workspace, hostConversationId, status, createdAt, updatedAt, workerCount };
+    if (swarm.workflow) summary.workflow = swarm.workflow;
     summary.background = !!swarm.background;
     if (swarm.sessionGroup) summary.sessionGroup = true;
     if (swarm.relays?.length) summary.hasRelays = true;
@@ -162,7 +163,7 @@ export class StateStore {
     return swarm;
   }
 
-  createSwarm({ swarmId, title, goal = '', workspace, hostConversationId = null, background = false, sessionGroup = false }) {
+  createSwarm({ swarmId, workflow, title, goal = '', workspace, hostConversationId = null, background = false, sessionGroup = false }) {
     return this.withLock('index', () => {
       if (this.getSwarm(swarmId)) throw new Error(`Swarm already exists: ${swarmId}`);
       mkdir(this.swarmPath(swarmId, 'workers'));
@@ -170,7 +171,7 @@ export class StateStore {
       atomicWrite(this.swarmPath(swarmId, 'board.jsonl'), '');
       const createdAt = now();
       return this.#saveSwarm({
-        swarmId, title, goal, workspace, hostConversationId, background, status: 'active',
+        swarmId, workflow, title, goal, workspace, hostConversationId, background, status: 'active',
         createdAt, updatedAt: createdAt, workerCount: 0, ...(sessionGroup && { sessionGroup }),
       });
     });
@@ -253,6 +254,8 @@ export class StateStore {
       if (previous && previous !== swarmId) {
         this.#saveSwarm({ ...this.getSwarm(previous), updatedAt, workerCount: Object.keys(this.getWorkers(previous)).length });
       }
+      // Pin the first assignment's workflow for clients that omit it at creation.
+      if (swarm && !swarm.workerCount && !rebind) swarm.workflow ??= state.workflow;
       if (swarm) this.#saveSwarm({ ...swarm, updatedAt,
         workerCount: changed ? Object.keys(this.getWorkers(swarmId)).length : swarm.workerCount });
       return { ...session, ...binding, updatedAt };

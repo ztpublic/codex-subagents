@@ -36,7 +36,7 @@ Codex coordinator
        └─ Local daemon on a private Unix socket
             ├─ Session records, board, questions and project notes
             ├─ Git worktrees and reports from Combine
-            ├─ Live board for the conversation panel and local browser
+            ├─ Live dashboard for the conversation panel and local browser
             └─ agy acp, grok agent stdio or codex app-server
                  └─ Scoped worker tools for files and team communication
 ```
@@ -56,17 +56,19 @@ Codex coordinator
 
 `board_post` and `board_read` share messages. Mentions of `@name` or `@all` can start another turn, even after an earlier one finished. Unavailable recipients appear in `relayTo`. Peer wakeups stop after 16 deliveries until a coordinator post. Workers receive short-lived credentials for their own team, handoff, question and workspace search tools. Use `swarm_status` with `close=true` to close a finished team.
 
-### Live board
+### Live dashboard
 
-`$mux:swarm`, `$mux:delegate`, `$mux:bot` and `$mux:review` instruct Codex to open the board once when work starts. Combine runs outside the board. To reopen the panel, ask Codex to “show the AgentMux board for this chat.” The board refreshes while visible. It groups sessions by project and shows messages, mentions, history, logs and diffs.
+Ask Codex to show the AgentMux dashboard for this chat. **Projects** groups Bot and team sessions by workspace. Filter sessions by title, project, ID or status. Use **Conversation** for a thread’s history.
 
-On clients that support [OpenAI conversation panels](https://developers.openai.com/plugins/build/extensions), `open_board` provides an MCP App. The embedded view reads data through the host and posts messages through a separate action. If the host cannot display the app, Codex uses the [built-in browser](https://learn.chatgpt.com/docs/browser) beside the chat where available. Terminal clients can use the private link. The plugin never launches Chrome or another external app.
+**Multiplexers** lists Swarm, Delegate, Review and Combine together with mode filter pills. Select a run for a single mode-specific view of team handoffs, delegated deliverables, prioritized review findings or side-by-side provider reports. Expand large diffs and logs inline. Combine shows live provider status and releases redacted report previews when the run finishes. Board messages and manual worker commands stay in the agent protocol.
 
-Use `hostConversationId` to see the current conversation, `swarmId` to open a team within its conversation, or `threadId` for a single session. With no IDs, including a manual launch from the conversation menu, the dashboard lists all managed sessions. Anyone on the machine with a private link can read its scope and post to visible boards. Mentions can start turns. Links expire on daemon restart.
+On clients that support [OpenAI conversation panels](https://developers.openai.com/plugins/build/extensions), `open_board` provides an MCP App. The embedded view reads data through the host. If the host cannot display the app, Codex uses the [built-in browser](https://learn.chatgpt.com/docs/browser) beside the chat where available. Terminal clients can use the private link. The plugin never launches Chrome or another external app.
+
+Use `hostConversationId` to see the current conversation, `swarmId` to open a team within its conversation, or `threadId` for a single session. With no IDs, including a manual launch from the conversation menu, the dashboard lists all managed sessions. Anyone on the machine with a private link can read sessions and runs in its scope and use the API to post to visible boards. Mentions can start turns. Links expire on daemon restart.
 
 ### Choosing workers
 
-Open the gear in the board header and choose **Plugin settings → Subagents**. Set a default worker for each of **Swarm**, **Delegate**, **Bot** and **Review**. **Combine** starts with GPT and Gemini. Select Grok to run all three, then deselect one if you prefer a different pair. Changes save immediately for new assignments. Existing sessions keep their provider.
+Open the gear in the dashboard header and choose **Plugin settings → Subagents**. Set a default worker for each of **Swarm**, **Delegate**, **Bot** and **Review**. **Combine** starts with GPT and Gemini. Select Grok to run all three, then deselect one if you prefer a different pair. Changes save immediately for new assignments. Existing sessions keep their provider.
 
 The provider IDs are `codex` (GPT), `antigravity` (Gemini) and `grok`. Use `provider` on `worker_spawn`, `session_create` or `code_review` for a single assignment. Pass `workflow="delegate"` to `worker_spawn` for Delegate. It otherwise uses Swarm. Omit model and effort to use each CLI’s configured defaults. A failed provider reports an error without silently switching to another account.
 

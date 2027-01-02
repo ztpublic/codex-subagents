@@ -1,6 +1,6 @@
 # AgentMux
 
-**AgentMux** lets Codex or Antigravity coordinate GPT, Gemini and Grok workers. Workers can collaborate on a shared `@mention` board or solve a task independently in isolated Git worktrees. A live dashboard shows sessions, messages, logs and diffs.
+**AgentMux** lets Codex or Antigravity coordinate GPT, Gemini and Grok workers. Workers can collaborate on a shared `@mention` board or solve a task independently in isolated Git worktrees. The live dashboard groups Bot sessions under **Projects** and shows Swarm, Delegate, Review and Combine under **Multiplexers**.
 
 ## Repository Structure
 
@@ -15,7 +15,7 @@ Each host platform lives in its own self-contained plugin directory under `plugi
 
 ## Choose workers
 
-Open the board’s gear → **Plugin settings → Subagents** in either plugin. Set one default each for **Swarm**, **Delegate**, **Bot** and **Review**. Choose any two or all three workers for **Combine**. The plugins save their settings separately. Changes apply to new assignments.
+Open the dashboard’s gear → **Plugin settings → Subagents** in either plugin. Set one default each for **Swarm**, **Delegate**, **Bot** and **Review**. Choose any two or all three workers for **Combine**. The plugins save their settings separately. Changes apply to new assignments.
 
 | Worker | Provider ID | Local CLI |
 |---|---|---|
@@ -38,7 +38,7 @@ codex plugin marketplace add "$PWD"
 codex plugin add mux@agent-mux-local
 ```
 
-In a new Codex conversation, select `$mux:delegate` and describe a task. Codex coordinates Antigravity workers and opens the live board beside the chat on supported desktop clients. See the [Codex plugin guide](plugins/codex/README.md) for all five skills, the board, worktrees and permissions.
+In a new Codex conversation, select `$mux:delegate` and describe a task. Codex coordinates Antigravity workers and opens the live dashboard beside the chat on supported desktop clients. See the [Codex plugin guide](plugins/codex/README.md) for all five skills, the dashboard, worktrees and permissions.
 
 ## Quick Start (Antigravity Plugin)
 
@@ -59,7 +59,7 @@ agy plugin install https://github.com/ztpublic/AgentMux/tree/main/plugins/antigr
 
 ## Development
 
-Both plugins run without runtime npm dependencies. Rebuilding the dashboards and their shared settings dialog requires development dependencies.
+Both plugins run without runtime npm dependencies. Both dashboards build from `plugins/antigravity/ui-src/`. The HTML, styles and views are shared. Each plugin bundles its own host connection into a self-contained `ui/board.html`.
 
 ```bash
 npm --prefix plugins/antigravity install   # Dev dependencies (@modelcontextprotocol/ext-apps, esbuild)

@@ -83,6 +83,8 @@ function redact(run, value) {
 // Serialize mutations, never waits. A native submission, cancellation or worker
 // failure must be able to wake every waiter, including a reconnected MCP client.
 export class Combine {
+  #dashboardIndex;
+
   constructor({ dataDir, runAgent, host = 'codex', settings, worktreeOperations = new Map(), prepare = opts => opts }) {
     this.root = path.join(dataDir, 'combine');
     this.host = host;
@@ -98,6 +100,70 @@ export class Combine {
 
   // Keep the daemon and its hook guard alive if the native worker finishes last.
   activeCount() { return this.active.size; }
+
+  #index(run) {
+    const { combineId, hostConversationId, title, status, createdAt, workspace } = run;
+    this.#dashboardIndex.set(combineId, { hostConversationId, row: { combineId, title, status, createdAt, workspace, workflow: 'combine' } });
+  }
+
+  // Dashboard reads must never call #load or combineWait. Those reconcile
+  // workers, update hook markers and seal or remove worktrees. Index just the
+  // selector fields once per daemon and read only the chosen report on polls.
+  dashboard(hostConversationId, selected) {
+    if (!this.#dashboardIndex) {
+      this.#dashboardIndex = new Map();
+      if (fs.existsSync(this.root)) {
+        for (const dir of fs.readdirSync(this.root, { withFileTypes: true })) {
+          if (!dir.isDirectory() || dir.name === 'waiting') continue;
+          try {
+            const run = JSON.parse(fs.readFileSync(this.#file(dir.name), 'utf8'));
+            if (run.host === this.host && run.combineId === dir.name) this.#index(run);
+          } catch { /* Incomplete or unreadable runs must not hide other runs. */ }
+        }
+      }
+    }
+    const combines = [...this.#dashboardIndex.values()]
+      .filter(entry => !hostConversationId || hostConversationId === entry.hostConversationId)
+      .map(entry => entry.row).sort((a, b) => String(b.createdAt).localeCompare(a.createdAt));
+    if (!selected) return { combines };
+    const row = combines.find(item => item.combineId === selected);
+    if (!row) throw new Error('Unknown Combine run.');
+    const run = JSON.parse(fs.readFileSync(this.#file(selected), 'utf8'));
+    if (run.host !== this.host || run.combineId !== selected ||
+        (hostConversationId && hostConversationId !== run.hostConversationId)) throw new Error('Unknown Combine run.');
+    run.providers ??= legacyPair;
+    // Before sealing, active checkout paths have not yet entered run.paths.
+    run.paths = [...(run.paths || []), ...run.providers.flatMap(p => {
+      const wt = run[p].worktree;
+      return wt ? [wt.workerCwd, wt.worktreeRoot, wt.branchName].filter(Boolean) : [];
+    })].sort((a, b) => b.length - a.length);
+    const clip = value => value.length > 3000 ? value.slice(0, 2999) + '…' : value;
+    const workers = run.providers.map(provider => {
+      const { status, model, effort, report, error } = run[provider];
+      const snap = run.snapshots?.[provider];
+      const worker = { name: provider, provider, isHost: provider === run.host, status, model, effort };
+      if (run.status !== 'running') {
+        if (snap?.commit) worker.hasSnapshot = true;
+        if (snap?.diffStat) worker.diffStat = clip(snap.diffStat);
+        if (run.landed?.provider === provider) worker.landed = true;
+        if (error) worker.error = clip(redact(run, error));
+        if (report) {
+          const clean = redact(run, report);
+          worker.handoff = Object.fromEntries(Object.entries(clean).map(([key, value]) =>
+            [key, Array.isArray(value) ? value.slice(0, 30).map(file => file.slice(0, 250)) : clip(value)]));
+          if (!worker.handoff.filesChanged?.length && snap?.changedFiles?.length) {
+            worker.handoff.filesChanged = snap.changedFiles.slice(0, 30).map(file => file.slice(0, 250));
+          }
+        } else if (snap?.changedFiles?.length) {
+          worker.filesChanged = snap.changedFiles.slice(0, 30).map(file => file.slice(0, 250));
+        }
+      }
+      return worker;
+    });
+    return { combines, combine: { ...row, mode: run.mode, workspace: run.workspace,
+      goal: clip(run.task), baseCommit: run.baseCommit, landedProvider: run.landed?.provider,
+      landedStrategy: run.landed?.strategy, landedAt: run.landed?.landedAt, workers } };
+  }
 
   async close() {
     for (const notify of this.waiters) notify(null);
@@ -145,6 +211,7 @@ export class Combine {
     const file = this.#file(run.combineId);
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     atomicWrite(file, JSON.stringify(run, null, 2) + '\n');
+    if (this.#dashboardIndex) this.#index(run);
     this.#track(run, run.status === 'running');
     if (run.status !== 'running') for (const notify of this.waiters) notify(run.combineId);
   }
@@ -374,6 +441,13 @@ export class Combine {
           commitMessage: 'combine(' + run.combineId.slice(0, 8) + '): ' + provider, authorName: 'AgentMux', authorEmail: 'agent-mux@local',
         });
         snapshot.commit = commitSha;
+        if (commitSha) {
+          try {
+            const diff = await getWorktreeDiff({ worktreeRoot: worktree.worktreeRoot, baseCommit: run.baseCommit, maxBytes: 0 });
+            if (diff.statText) snapshot.diffStat = diff.statText;
+            if (diff.changedFiles?.length) snapshot.changedFiles = diff.changedFiles;
+          } catch { /* Best-effort UI summary stat; combineWait computes full diff on demand. */ }
+        }
       }
       run.snapshots = snapshots;
       run.paths = [...new Set(run.paths)].sort((a, b) => b.length - a.length);

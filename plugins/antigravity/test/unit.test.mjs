@@ -926,7 +926,7 @@ async function projectList(rows) {
   const { code } = transformSync(read(new URL('../ui-src/app.ts', import.meta.url)), { loader: 'ts', format: 'cjs' });
   const timers = new Map(), nodes = new Map();
   const element = () => ({
-    listeners: {}, writes: 0, setAttribute() {}, contains() { return false; },
+    value: '', dataset: {}, classList: { toggle() {} }, listeners: {}, writes: 0, setAttribute() {}, contains() { return false; },
     set innerHTML(markup) { this.markup = markup; this.writes++; },
     querySelector: element, querySelectorAll: () => [],
     addEventListener(type, listener) { this.listeners[type] = listener; },
@@ -941,18 +941,22 @@ async function projectList(rows) {
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; } };
   const list = get('desktop');
   const chat = { sync(rows) { this.rows = rows; }, open(row) { this.opened = row; this.writesAtClick = list.writes; } };
-  class App {
-    async connect() {}
-    getHostContext() {}
-    async callServerTool({ name, arguments: args }) {
-      assert.equal(name, 'ui_snapshot');
-      return { structuredContent: { dashboardView: args.dashboardView, sessionPage: args.sessionPage,
-        sessionPages: 2, swarms: [], managedSessions: structuredClone(rows) } };
-    }
-  }
+  const session = { accessLabel: () => '', providerLabel: id => id, sessionPanel: () => chat };
+  const view = {};
+  const source = read(new URL('../ui-src/run-view.ts', import.meta.url));
+  runInNewContext(transformSync(source, { loader: 'ts', format: 'cjs' }).code, { module: view, require: () => session });
+  const module = {};
   runInNewContext(code, {
-    document, window, ResizeObserver: class { observe() {} }, clearTimeout: fn => timers.delete(fn),
-    require: () => ({ App, accessLabel: () => '', providerLabel: id => id, sessionPanel: () => chat, settingsPanel: () => ({ open() {}, refresh() {} }) }),
+    module, document, window, clearTimeout: fn => timers.delete(fn),
+    require: name => name === './run-view' ? view.exports : { ...session, settingsPanel: () => ({ open() {} }) },
+  });
+  module.exports.startDashboard({
+    connect(events) { events.ready(); },
+    async call(name, args) {
+      assert.equal(name, 'ui_snapshot');
+      return { dashboardView: args.dashboardView, sessionPage: args.sessionPage,
+        sessionPages: 2, swarms: [], managedSessions: structuredClone(rows) };
+    },
   });
   await tick();
   async function advance(delay = 1500) {

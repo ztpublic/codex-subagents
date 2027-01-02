@@ -176,7 +176,7 @@ export class SessionManager {
     for (const key of ['owns', 'mustNotTouch', 'doneCriteria', 'verification']) {
       if (args[key]?.length) assignment[key] = args[key];
     }
-    const s = { threadId, provider, fast,
+    const s = { threadId, provider, fast, workflow: args.workflow, reviewScope: args.reviewScope,
       hostConversationId, title: title || worker, name: worker, role, mode, model, effort,
       projectWorkspace, workspace: mode === 'readonly' && parent ? parent.workspace : projectWorkspace, swarmId,
       status: 'starting', updatedAt: now(), history: [], queue: [], requests: [], assignment, forkFrom: parent?.agyThreadId };
@@ -187,6 +187,10 @@ export class SessionManager {
         s.checkout = await createWorkerWorktree({ dataDir: this.dataDir, swarmId: swarmId || threadId,
           workerName: worker, workspaceDir: projectWorkspace });
         s.workspace = s.checkout.workerCwd;
+      }
+      if (team && !team.workflow && this.members(swarmId)[0] === s) {
+        team.workflow = args.workflow || 'swarm';
+        this.saveTeam(team);
       }
       s.status = 'ready';
       this.start(s, message);
@@ -262,6 +266,13 @@ export class SessionManager {
       s.model = result.model || s.model;
       s.usage = result.usage ?? s.usage;
       s.result = result.text || s.handoff?.summary;
+      if (s.checkout) {
+        try {
+          const diff = await getWorktreeDiff({ ...s.checkout, maxBytes: 0 });
+          if (diff.statText) s.diffStat = diff.statText;
+          if (diff.changedFiles?.length) s.filesChanged = diff.changedFiles;
+        } catch { /* Best-effort UI summary stat; session_worktree computes full diff on demand. */ }
+      }
       s.status = s.question ? 'question' : 'completed';
       s.history.push({ role: 'assistant', text: s.result, at: now(), turnId: s.turnId });
     } catch (error) {

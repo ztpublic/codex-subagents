@@ -111,7 +111,8 @@ export class SessionManager {
       ...(worker.projectId && { projectId: worker.projectId }), status: worker.status, mode: worker.mode, sandbox: worker.sandbox,
       turnId: worker.turnId, lastActivity: worker.lastActivity, runStartedAt: worker.startedAt,
       runEndedAt: worker.completedAt, issue: worker.error || undefined,
-      ...(options.app && { taskSummary: taskSummary(worker.lastBrief || worker.brief) }),
+      ...(options.app && { taskSummary: taskSummary(worker.reviewScope ||
+        (worker.lastBrief?.startsWith('Unread swarm board messages.') ? worker.brief : worker.lastBrief || worker.brief)) }),
     };
     const native = swarm && !swarm.sessionGroup;
     const relay = !native && (options.relays || this.#relays(entry.hostConversationId)).get(threadId);
